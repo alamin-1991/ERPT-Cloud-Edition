@@ -988,3 +988,10 @@ Semua subjek PDF standard yang mempunyai lebih daripada satu perjumpaan dalam mi
 ## Nota keselamatan v1.2.63
 
 Akaun dan sesi disimpan berasingan daripada `local-db.json`. Semasa naik taraf, salin `server/data/auth-accounts.json` untuk mengekalkan ID/kata laluan dan mengelakkan reset bootstrap. Jangan kongsikan fail tersebut.
+
+
+## Cloud Edition storage update — no R2
+- Cloudflare D1 kekal sebagai database.
+- Fail disimpan dalam Google Drive private melalui Apps Script Bridge.
+- Upload, download, delete dan template Cloudflare dipindahkan daripada R2 ke Drive.
+- Ditambah skrip migrasi objek legacy ke Google Drive.

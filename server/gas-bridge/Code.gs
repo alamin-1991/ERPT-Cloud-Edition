@@ -16,7 +16,7 @@ const RPT_BRIDGE = {
   DB_PROPERTY: 'RPT_BRIDGE_DATABASE_ID',
   SECRET_PROPERTY: 'RPT_BRIDGE_SECRET',
   DRIVE_FOLDER_PROPERTY: 'RPT_BRIDGE_SOURCE_FOLDER_ID',
-  VERSION: '1.2.4',
+  VERSION: '1.2.5',
   SHEETS: {
     CONFIG: ['KEY','VALUE'],
     CALENDAR: ['ID','YEAR','DATA_JSON'],
@@ -84,6 +84,9 @@ function handleAction_(action, payload) {
     case 'getSource': return findJsonRow_(ss.getSheetByName('SOURCES'),1,2,String(payload.id || ''));
     case 'saveSource': saveSource_(ss,payload.source,payload.records || []); audit_(ss,'SAVE_SOURCE',String(payload.source && payload.source.id || '')); return true;
     case 'uploadOriginalFile': return uploadOriginalFile_(payload);
+    case 'driveUpload': return driveUpload_(payload);
+    case 'driveGet': return driveGet_(payload);
+    case 'driveDelete': return driveDelete_(payload);
     case 'deleteSource': deleteSource_(ss,String(payload.id || '')); audit_(ss,'DELETE_SOURCE',String(payload.id || '')); return true;
     case 'deleteAllSources': return deleteAllSources_(ss, payload.expectedCount);
     case 'listRecords': return listRecords_(ss,payload.filters || {});
@@ -219,6 +222,58 @@ function uploadOriginalFile_(payload) {
   const blob = Utilities.newBlob(bytes, mimeType, fileName);
   const file = folder.createFile(blob);
   return { fileId:file.getId(), fileName:file.getName(), fileUrl:file.getUrl(), folderId:folder.getId() };
+}
+
+
+function getOrCreateErptDriveFolder_(folderName) {
+  const safeName=String(folderName || 'sources').replace(/[^A-Za-z0-9_-]/g,'_').slice(0,40) || 'sources';
+  const props=PropertiesService.getScriptProperties();
+  const property='ERPT_DRIVE_FOLDER_'+safeName.toUpperCase();
+  const existingId=props.getProperty(property);
+  if (existingId) { try { return DriveApp.getFolderById(existingId); } catch(e) {} }
+  const rootId=props.getProperty('ERPT_DRIVE_ROOT_FOLDER_ID');
+  let rootFolder=null;
+  if (rootId) { try { rootFolder=DriveApp.getFolderById(rootId); } catch(e) {} }
+  if (!rootFolder) {
+    rootFolder=DriveApp.createFolder('ERPT Cloud Files');
+    props.setProperty('ERPT_DRIVE_ROOT_FOLDER_ID',rootFolder.getId());
+  }
+  const iterator=rootFolder.getFoldersByName(safeName);
+  const folder=iterator.hasNext()?iterator.next():rootFolder.createFolder(safeName);
+  props.setProperty(property,folder.getId());
+  return folder;
+}
+
+/** Upload a private file into the ERPT-owned Drive folder. */
+function driveUpload_(payload) {
+  const base64=String(payload.base64 || '');
+  if (!base64) throw new Error('Kandungan fail tiada.');
+  if (base64.length > 12*1024*1024) throw new Error('Fail melebihi had bridge 8 MB.');
+  const folder=getOrCreateErptDriveFolder_(payload.folder || 'sources');
+  const fileName=String(payload.fileName || 'ERPT_file').replace(/[\\/:*?"<>|\r\n]/g,'_').slice(0,180);
+  const mimeType=String(payload.mimeType || 'application/octet-stream');
+  const blob=Utilities.newBlob(Utilities.base64Decode(base64),mimeType,fileName);
+  const file=folder.createFile(blob);
+  // DriveApp.createFile creates a private file by default; never enable public sharing here.
+  return {fileId:file.getId(),fileName:file.getName(),mimeType:file.getMimeType(),fileUrl:file.getUrl(),folderId:folder.getId(),size:file.getSize()};
+}
+
+/** Return private file bytes to the authenticated Cloudflare Worker bridge only. */
+function driveGet_(payload) {
+  const id=String(payload.fileId || '');
+  if (!/^[A-Za-z0-9_-]{10,}$/.test(id)) throw new Error('Google Drive file ID tidak sah.');
+  const file=DriveApp.getFileById(id);
+  const blob=file.getBlob();
+  const bytes=blob.getBytes();
+  return {fileId:id,fileName:file.getName(),mimeType:file.getMimeType(),size:file.getSize(),base64:Utilities.base64Encode(bytes)};
+}
+
+function driveDelete_(payload) {
+  const id=String(payload.fileId || '');
+  if (!/^[A-Za-z0-9_-]{10,}$/.test(id)) throw new Error('Google Drive file ID tidak sah.');
+  const file=DriveApp.getFileById(id);
+  file.setTrashed(true);
+  return {deleted:true,fileId:id};
 }
 
 function saveSource_(ss,source,records) {

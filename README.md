@@ -966,3 +966,8 @@ Pada pemasangan pertama tanpa fail akaun sedia ada, log masuk menggunakan `admin
 7. Di Tetapan → Akaun dan Kawalan Akses, tukar kata laluan Admin 1, aktifkan Admin 2 dan tetapkan satu ID/kata laluan Guru bersama.
 
 Jangan padam `server/data/auth-accounts.json` semasa naik taraf. Fail tersebut menyimpan hash kata laluan dan rahsia sesi. Jika fail ini hilang, sistem akan menjana semula akaun awal `admin` / `admin123`.
+
+
+## Cloud Edition tanpa R2
+
+Cloud deployment menggunakan D1 untuk data dan Google Drive private melalui Apps Script Bridge untuk fail. Ikut `cloudflare/README.md`. Jangan commit `.env`, `.dev.vars`, `private-cloudflare-migration/`, fail backup atau data sekolah.

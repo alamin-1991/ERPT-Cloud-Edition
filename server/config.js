@@ -35,6 +35,6 @@ export const config = {
   exportDir: cloudEnv ? path.join(tempRoot, 'exports') : resolveFromRoot(process.env.EXPORT_DIR, 'exports'),
   dbFile: resolveFromRoot(process.env.DB_FILE, 'server/data/local-db.json'),
   templateFile: cloudEnv ? path.join(tempRoot, 'templates', 'active-template.xlsx') : resolveFromRoot(process.env.TEMPLATE_FILE, 'templates/Template_RPT_Sekolah_2027_Takwim_Johor_v3_Bordered.xlsx'),
-  templateR2Key: envValue('DEFAULT_TEMPLATE_R2_KEY', 'templates/Template_RPT_Sekolah_2027_Takwim_Johor_v3_Bordered.xlsx'),
+  defaultTemplateName: envValue('DEFAULT_TEMPLATE_NAME', 'Template_RPT_Sekolah_2027_Takwim_Johor_v3_Bordered.xlsx'),
   calendarFile: resolveFromRoot(process.env.CALENDAR_FILE, 'server/data/takwim-johor-2027.json')
 };

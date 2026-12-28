@@ -1,0 +1,32 @@
+/**
+ * Private Google Drive file storage through the ERPT Apps Script bridge.
+ * The Apps Script deployment executes as the Drive owner; its shared secret
+ * must be stored only as a Cloudflare Worker Secret.
+ */
+export class GoogleDriveStorage {
+  constructor(url, secret) { this.url=String(url||''); this.secret=String(secret||''); }
+  async call(action,payload={}) {
+    if (!this.url || !this.secret) throw new Error('GAS_BRIDGE_URL dan GAS_BRIDGE_SECRET mesti ditetapkan sebagai Worker variables/secrets.');
+    const response=await fetch(this.url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,secret:this.secret,payload})});
+    if (!response.ok) throw new Error(`Google Drive Bridge HTTP ${response.status}.`);
+    const result=await response.json();
+    if (!result?.ok) throw new Error(result?.error || 'Google Drive Bridge gagal.');
+    return result.data;
+  }
+  async upload({sourceId,fileName,mimeType,buffer,folder='sources'}) {
+    const bytes=Buffer.from(buffer);
+    const safeName=sourceId ? `${String(sourceId)}__${String(fileName||'RPT')}` : String(fileName||'ERPT_file');
+    return this.call('driveUpload',{fileName:safeName,mimeType,folder,base64:bytes.toString('base64')});
+  }
+  async get(fileId) {
+    if (!fileId) throw new Error('Google Drive file ID tiada.');
+    const result=await this.call('driveGet',{fileId});
+    if (!result || typeof result.base64 !== 'string') throw new Error('Kandungan fail Google Drive tidak tersedia.');
+    return {...result,buffer:Buffer.from(result.base64,'base64')};
+  }
+  async delete(fileId) {
+    if (!fileId) return false;
+    await this.call('driveDelete',{fileId});
+    return true;
+  }
+}

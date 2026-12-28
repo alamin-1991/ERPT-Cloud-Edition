@@ -62,7 +62,7 @@ async function addTree(folder, keyPrefix) {
 await addTree('uploads', 'legacy/uploads');
 await addTree('exports', 'legacy/exports');
 await addTree('templates', 'templates');
-// Replace any old source path with the exact R2 key used by the manifest.
+// Replace any old source path with the exact legacy object key used by the migration manifest.
 const manifestByLocalPath = new Map(manifest.map(item => [item.localPath, item]));
 const migrated = structuredClone(state);
 const unresolvedSources = [];
@@ -71,7 +71,7 @@ for (const source of migrated.sources || []) {
   const localPath = posix(String(source.storedFilePath || ''));
   const object = manifestByLocalPath.get(localPath);
   if (object) {
-    source.originalStorage = 'r2';
+    source.originalStorage = 'google-drive-pending';
     source.storedFilePath = object.key;
   } else if (source.storedFilePath) {
     unresolvedSources.push({ id:source.id, fileName:source.fileName, storedFilePath:source.storedFilePath });
@@ -186,7 +186,7 @@ const report = {
   databaseFile:path.relative(root, dbPath),
   counts:{ calendars:Object.keys(migrated.calendars || {}).length, sources:(migrated.sources || []).length, sourceRecords:(migrated.records || []).length,
     plans:(migrated.plans || []).length, planRecords:(migrated.plans || []).reduce((sum,plan)=>sum+(plan.records || []).length,0), audit:(migrated.audit || []).length,
-    r2Objects:manifest.length },
+    legacyFileObjects:manifest.length },
   auth:{ imported:authImport, note:authImport ? 'Akaun dan hash kata laluan lama disediakan dalam SQL peribadi; ADMIN_SESSION_SECRET.txt mesti dimasukkan sebagai Worker Secret.' : 'Fail auth-accounts.json tiada; Worker akan cipta Admin awal menggunakan BOOTSTRAP_ADMIN_PASSWORD.' },
   unresolvedSources,
   sqlFiles:fileIndex - 1,

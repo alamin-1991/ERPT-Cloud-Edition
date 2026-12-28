@@ -19,3 +19,7 @@ private-cloudflare-migration/
 *.private.zip
 *_PRIVATE.zip
 .DS_Store
+
+# Private migration maps and exports
+*.private.json
+google-drive-migration-map.private.json

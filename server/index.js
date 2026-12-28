@@ -32,6 +32,7 @@ import { createAuthSessionToken, readCookie, verifyAuthSessionToken } from './se
 import { AuthAccountStore } from './services/auth-accounts.js';
 import { D1Store } from './storage/d1-store.js';
 import { D1AuthAccountStore } from './services/d1-auth-accounts.js';
+import { GoogleDriveStorage } from './storage/google-drive-storage.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const cloudEnv = globalThis.__ERPT_CLOUDFLARE_ENV__ || null;
@@ -59,6 +60,7 @@ if (isCloudflare) {
 } else {
   store = await new LocalStore(config.dbFile, config.calendarFile).init();
 }
+const driveStorage = isCloudflare ? new GoogleDriveStorage(cloudEnv.GAS_BRIDGE_URL, cloudEnv.GAS_BRIDGE_SECRET) : null;
 const authAccounts = isCloudflare
   ? await new D1AuthAccountStore(cloudEnv.DB, { bootstrapId:config.bootstrapAdminId, bootstrapPassword:config.adminPassword }).init()
   : await new AuthAccountStore(
@@ -123,16 +125,10 @@ async function cleanupUploadedFile(file) {
 async function ensureCloudTempDirectory(folder) {
   if (isCloudflare) await fs.mkdir(folder, { recursive:true });
 }
-function r2KeyForSource(sourceId, fileName) {
-  const ext = path.extname(fileName || '').toLowerCase().replace(/[^.a-z0-9]/g, '');
-  return `sources/${sourceId}${ext}`;
-}
 async function saveSourceObject({ sourceId, fileName, mimeType, buffer }) {
   if (isCloudflare) {
-    if (!cloudEnv.RPT_FILES) throw new Error('Binding R2 (RPT_FILES) tidak tersedia.');
-    const key = r2KeyForSource(sourceId, fileName);
-    await cloudEnv.RPT_FILES.put(key, buffer, { httpMetadata:{ contentType:mimeType || 'application/octet-stream' }, customMetadata:{ sourceId:String(sourceId), fileName:String(fileName || '') } });
-    return { originalStorage:'r2', storedFilePath:key };
+    const saved=await driveStorage.upload({sourceId,fileName,mimeType,buffer,folder:'sources'});
+    return { originalStorage:'google-drive', storedFilePath:`drive:${saved.fileId}`, driveFileId:saved.fileId, originalFileUrl:saved.fileUrl };
   }
   const sourceFolder = path.join(config.uploadDir, 'sources');
   await fs.mkdir(sourceFolder, { recursive:true });
@@ -141,28 +137,32 @@ async function saveSourceObject({ sourceId, fileName, mimeType, buffer }) {
   return { originalStorage:'local-file', storedFilePath:path.relative(config.rootDir, originalPath).split(path.sep).join('/'), localPath:originalPath };
 }
 async function removeSourceObject(source) {
-  if (!source?.storedFilePath) return false;
-  if (isCloudflare) {
-    const key = String(source.storedFilePath);
-    if (!/^(?:sources|legacy\/uploads)\//.test(key)) return false;
-    await cloudEnv.RPT_FILES.delete(key);
+  if (!source) return false;
+  if (!isCloudflare && source.originalStorage === 'google-drive' && source.originalFileUrl) return res.redirect(source.originalFileUrl);
+  if (isCloudflare && source.originalStorage === 'google-drive' && source.driveFileId) {
+    await driveStorage.delete(source.driveFileId);
     return true;
   }
+  if (!source.storedFilePath) return false;
   const sourceRoot = path.resolve(config.uploadDir, 'sources') + path.sep;
   const candidate = path.resolve(config.rootDir, source.storedFilePath);
   if (!candidate.startsWith(sourceRoot)) return false;
   await fs.rm(candidate, { force:true });
   return true;
 }
+async function removeStoredObjectReference(reference) {
+  if (!reference) return false;
+  if (isCloudflare && String(reference).startsWith('drive:')) return driveStorage.delete(String(reference).slice(6));
+  return false;
+}
 async function getTemplateFilePath(settings = {}) {
   if (!isCloudflare) return config.templateFile;
-  const key = String(settings.templateKey || config.templateR2Key);
-  if (!/^templates\/[A-Za-z0-9._/-]+$/.test(key)) throw new Error('Lokasi template R2 tidak sah.');
-  const object = await cloudEnv.RPT_FILES.get(key);
-  if (!object) throw new Error(`Template RPT tidak ditemui dalam storan R2 (${key}). Muat naik template sekolah terlebih dahulu.`);
-  const folder = path.dirname(config.templateFile);
+  const fileId=String(settings.templateDriveFileId || cloudEnv.DEFAULT_TEMPLATE_DRIVE_FILE_ID || '');
+  if (!fileId) throw new Error('Template sekolah belum dimuat naik ke Google Drive. Admin perlu muat naik template Excel melalui menu Template Sekolah.');
+  const file=await driveStorage.get(fileId);
+  const folder=path.dirname(config.templateFile);
   await ensureCloudTempDirectory(folder);
-  await fs.writeFile(config.templateFile, Buffer.from(await object.arrayBuffer()));
+  await fs.writeFile(config.templateFile,file.buffer);
   return config.templateFile;
 }
 
@@ -287,23 +287,21 @@ function sourceWorkspaceMeta(source) {
     status:source.status, warnings:source.warnings, createdAt:source.createdAt,
     columnSchema:source.columnSchema, sheetSummaries:source.sheetSummaries,
     sourceFramework:source.sourceFramework, targetFramework:source.targetFramework,
-    curriculumStatus:source.curriculumStatus
+    curriculumStatus:source.curriculumStatus,
+    fileAvailable:Boolean((source.originalStorage==='google-drive' && source.driveFileId) || source.storedFilePath)
   };
 }
 async function sendSourceFile(sourceId,res) {
   const source = await store.getSource(sourceId);
   if (!source) return res.status(404).json({ error:'Sumber RPT tidak ditemui.' });
-  if (source.originalStorage === 'google-drive' && source.originalFileUrl) return res.redirect(source.originalFileUrl);
-  if (!source.storedFilePath) return res.status(404).json({ error:'Salinan fail asal tidak tersedia.' });
-  if (isCloudflare) {
-    const key = String(source.storedFilePath);
-    if (!/^(?:sources|legacy\/uploads)\//.test(key)) return res.status(403).json({ error:'Kunci fail R2 tidak dibenarkan.' });
-    const object = await cloudEnv.RPT_FILES.get(key);
-    if (!object) return res.status(404).json({ error:'Salinan fail asal tidak ditemui dalam R2.' });
-    res.setHeader('Content-Type', object.httpMetadata?.contentType || source.mimeType || 'application/octet-stream');
-    res.setHeader('Content-Disposition', `attachment; filename="${String(source.fileName || 'RPT').replace(/["\r\n]/g,'_')}"`);
-    return res.send(Buffer.from(await object.arrayBuffer()));
+  if (!isCloudflare && source.originalStorage === 'google-drive' && source.originalFileUrl) return res.redirect(source.originalFileUrl);
+  if (isCloudflare && source.originalStorage === 'google-drive' && source.driveFileId) {
+    const file=await driveStorage.get(source.driveFileId);
+    res.setHeader('Content-Type', file.mimeType || source.mimeType || 'application/octet-stream');
+    res.setHeader('Content-Disposition', `attachment; filename="${String(source.fileName || file.fileName || 'RPT').replace(/["\r\n]/g,'_')}"`);
+    return res.send(file.buffer);
   }
+  if (!source.storedFilePath) return res.status(404).json({ error:'Salinan fail asal tidak tersedia.' });
   const sourceRoot = path.resolve(config.uploadDir, 'sources') + path.sep;
   const filePath = path.resolve(config.rootDir, source.storedFilePath);
   if (!filePath.startsWith(sourceRoot)) return res.status(403).json({ error:'Lokasi fail tidak dibenarkan.' });
@@ -326,7 +324,7 @@ app.get('/api/admin/sources', requireAdmin, asyncRoute(async (_req,res) => {
     id:source.id, fileName:source.fileName, level:source.level, subject:source.subject,
     sourceYear:source.sourceYear, targetYear:source.targetYear, processMode:source.processMode || (source.role==='previous'?'previous':'current'),
     recordCount:source.recordCount || 0, createdAt:source.createdAt,
-    fileAvailable:Boolean((source.originalStorage==='google-drive' && source.originalFileUrl) || source.storedFilePath)
+    fileAvailable:Boolean((source.originalStorage==='google-drive' && source.driveFileId) || source.storedFilePath)
   }));
   res.json({ ok:true, sources });
 }));
@@ -336,7 +334,7 @@ app.delete('/api/admin/sources/:id', requireAdmin, asyncRoute(async (req,res) =>
   const source = await store.getSource(req.params.id);
   if (!source) return res.status(404).json({ error:'Arkib sumber tidak ditemui.' });
   await store.deleteSource(req.params.id);
-  if (source?.storedFilePath) await removeSourceObject(source).catch(error=>console.warn('Fail sumber tidak dapat dipadam dari storan:', error.message));
+  if (source) await removeSourceObject(source).catch(error=>console.warn('Fail sumber tidak dapat dipadam dari storan:', error.message));
   res.json({ ok:true });
 }));
 app.delete('/api/admin/sources', requireAdmin, asyncRoute(async (req,res) => {
@@ -357,7 +355,7 @@ app.delete('/api/admin/sources', requireAdmin, asyncRoute(async (req,res) => {
   }
   let localFilesRemoved = 0;
   for (const source of sources) {
-    if (!source.storedFilePath) continue;
+    if (!source.storedFilePath && !source.driveFileId) continue;
     try { if (await removeSourceObject(source)) localFilesRemoved += 1; }
     catch (error) { console.warn(`Fail arkib ${source.fileName} tidak dapat dipadam:`, error.message); }
   }
@@ -378,7 +376,7 @@ app.get('/api/health', asyncRoute(async (_req,res) => {
     try { bridge = await store.ping(); }
     catch (e) { return res.status(503).json({ ok:false, status:'storage-unavailable', driver:'gas', message:e.message }); }
   }
-  res.json({ ok:true, status:'ready', storageDriver:config.storageDriver, bridge, startupCleanup, version:APP_VERSION });
+  res.json({ ok:true, status:'ready', storageDriver:config.storageDriver, fileStorage:isCloudflare?'google-drive':'local-file', bridge, startupCleanup, version:APP_VERSION });
 }));
 
 app.get('/api/initial', asyncRoute(async (_req,res) => {
@@ -414,8 +412,8 @@ app.put('/api/calendar', asyncRoute(async (req,res) => {
 
 app.get('/api/templates', requireAdmin, asyncRoute(async (_req,res)=>{
   const snapshot=await store.snapshot();
-  const activePath=isCloudflare ? String(snapshot.settings?.templateKey || config.templateR2Key) : config.templateFile;
-  res.json({ok:true,template:{name:snapshot.settings?.templateName||path.basename(activePath),path:isCloudflare?activePath:path.relative(config.rootDir,activePath).split(path.sep).join('/'),active:true}});
+  const activePath=isCloudflare ? String(snapshot.settings?.templateName || config.defaultTemplateName) : config.templateFile;
+  res.json({ok:true,template:{name:snapshot.settings?.templateName||path.basename(activePath),path:isCloudflare?String(snapshot.settings?.templateDriveFileId || ''):path.relative(config.rootDir,activePath).split(path.sep).join('/'),active:true}});
 }));
 
 app.post('/api/templates/upload', requireAdmin, upload.single('file'), asyncRoute(async(req,res)=>{
@@ -430,10 +428,11 @@ app.post('/api/templates/upload', requireAdmin, upload.single('file'), asyncRout
     if(missing.length) throw new Error(`Template tidak serasi. Helaian wajib tiada: ${missing.join(', ')}.`);
     let destinationPath;
     if (isCloudflare) {
-      const key='templates/active-template.xlsx';
-      await cloudEnv.RPT_FILES.put(key, buffer, { httpMetadata:{contentType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}, customMetadata:{fileName:req.file.originalname} });
-      await store.saveSettings({templateKey:key,templateName:req.file.originalname});
-      destinationPath=key;
+      const previous=(await store.snapshot()).settings?.templateDriveFileId;
+      const saved=await driveStorage.upload({fileName:req.file.originalname,mimeType:req.file.mimetype || 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',buffer,folder:'templates'});
+      await store.saveSettings({templateDriveFileId:saved.fileId,templateName:req.file.originalname});
+      if (previous) await driveStorage.delete(previous).catch(()=>{});
+      destinationPath=saved.fileId;
     } else {
       const templateRoot=path.join(config.rootDir,'templates');
       await fs.mkdir(templateRoot,{recursive:true});
@@ -727,8 +726,7 @@ async function persistBatchEntries(entries, rollback) {
         const savedObject = await saveSourceObject({ sourceId, fileName:entry.fileName, mimeType:entry.mimeType, buffer:await uploadedFileBuffer(uploadedFile) });
         if (savedObject.localPath) rollback.savedPaths.push(savedObject.localPath);
         if (savedObject.storedFilePath && isCloudflare) rollback.savedObjectKeys.push(savedObject.storedFilePath);
-        source.originalStorage=savedObject.originalStorage;
-        source.storedFilePath=savedObject.storedFilePath;
+        Object.assign(source,savedObject);
       }
       await store.saveSource(source,records);
       rollback.savedSourceIds.push(sourceId);
@@ -794,7 +792,7 @@ app.post('/api/sources/batch-upload', upload.array('files',30), asyncRoute(async
   } catch(error) {
     for (const sourceId of rollback.savedSourceIds) await store.deleteSource(sourceId).catch(()=>{});
     for (const filePath of rollback.savedPaths) await fs.rm(filePath,{force:true}).catch(()=>{});
-    for (const key of rollback.savedObjectKeys) await cloudEnv.RPT_FILES.delete(key).catch(()=>{});
+    for (const key of rollback.savedObjectKeys) await removeStoredObjectReference(key).catch(()=>{});
     throw error;
   } finally {
     await Promise.all(files.map(file=>cleanupUploadedFile(file)));
@@ -854,8 +852,7 @@ app.post('/api/sources/upload', upload.single('file'), asyncRoute(async (req,res
         const savedObject = await saveSourceObject({ sourceId, fileName:req.file.originalname, mimeType:req.file.mimetype, buffer });
         if (savedObject.localPath) savedPaths.push(savedObject.localPath);
         if (savedObject.storedFilePath && isCloudflare) savedObjectKeys.push(savedObject.storedFilePath);
-        source.originalStorage=savedObject.originalStorage;
-        source.storedFilePath=savedObject.storedFilePath;
+        Object.assign(source,savedObject);
       }
       await store.saveSource(source,records);
       savedSourceIds.push(sourceId);
@@ -866,7 +863,7 @@ app.post('/api/sources/upload', upload.single('file'), asyncRoute(async (req,res
   } catch(error) {
     for(const sourceId of savedSourceIds) await store.deleteSource(sourceId).catch(()=>{});
     for(const filePath of savedPaths) await fs.rm(filePath,{force:true}).catch(()=>{});
-    for(const key of savedObjectKeys) await cloudEnv.RPT_FILES.delete(key).catch(()=>{});
+    for(const key of savedObjectKeys) await removeStoredObjectReference(key).catch(()=>{});
     throw error;
   } finally { await cleanupUploadedFile(req.file); }
 }));
@@ -874,7 +871,7 @@ app.post('/api/sources/upload', upload.single('file'), asyncRoute(async (req,res
 app.delete('/api/sources/:id', requireAdmin, asyncRoute(async (req,res) => {
   const source = await store.getSource(req.params.id);
   await store.deleteSource(req.params.id);
-  if (source?.storedFilePath) await removeSourceObject(source).catch(error=>console.warn('Fail sumber tidak dapat dipadam dari storan:', error.message));
+  if (source) await removeSourceObject(source).catch(error=>console.warn('Fail sumber tidak dapat dipadam dari storan:', error.message));
   res.json({ ok:true });
 }));
 
