@@ -24,7 +24,7 @@
     "ADMIN_SESSION_HOURS": "8",
     "MAX_UPLOAD_MB": "8",
     "MAX_BATCH_MB": "16",
-    "GAS_BRIDGE_URL": "SET_GOOGLE_APPS_SCRIPT_WEB_APP_URL",
+    "GAS_BRIDGE_URL": "https://script.google.com/macros/s/AKfycbwk5UVqRIpZB9DNO9pDC3ly3XWhAnzSJmnNza_tsCUkE3yLN-54XXoT-8hyPibc9mdhwQ/exec",
     "DEFAULT_TEMPLATE_NAME": "Template_RPT_Sekolah_2027_Takwim_Johor_v3_Bordered.xlsx"
   },
   "observability": {
