@@ -15,7 +15,7 @@
     {
       "binding": "DB",
       "database_name": "erpt-cloud-db",
-      "database_id": "REPLACE_WITH_D1_DATABASE_ID",
+      "database_id": "2875307c-422c-42ad-beee-332c914caf42",
       "migrations_dir": "cloudflare/migrations"
     }
   ],
