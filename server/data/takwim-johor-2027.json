@@ -1,0 +1,703 @@
+{
+  "calendarId": "JOHOR-2027-SOURCE-1-MINGGU-AKADEMIK",
+  "year": 2027,
+  "sourceFile": "1. MINGGU AKADEMIK 2027.xlsx",
+  "sourceSheets": [
+    "TAKWIM MINGGUAN JOHOR",
+    "CUTI UMUM JOHOR"
+  ],
+  "weeks": [
+    {
+      "week": 1,
+      "start": "04.01.2027",
+      "end": "08.01.2027",
+      "holidayRaw": "",
+      "schoolDays": 5,
+      "cumulativeSchoolDays": 5,
+      "sourceRow": 3,
+      "status": "SCHOOL"
+    },
+    {
+      "week": 2,
+      "start": "11.01.2027",
+      "end": "15.01.2027",
+      "holidayRaw": "",
+      "schoolDays": 5,
+      "cumulativeSchoolDays": 10,
+      "sourceRow": 4,
+      "status": "SCHOOL"
+    },
+    {
+      "week": 3,
+      "start": "18.01.2027",
+      "end": "22.01.2027",
+      "holidayRaw": "22.01.2027 : HARI THAIPUSAM",
+      "schoolDays": 4,
+      "cumulativeSchoolDays": 14,
+      "sourceRow": 5,
+      "status": "PARTIAL"
+    },
+    {
+      "week": 4,
+      "start": "25.01.2027",
+      "end": "29.01.2027",
+      "holidayRaw": "",
+      "schoolDays": 5,
+      "cumulativeSchoolDays": 19,
+      "sourceRow": 6,
+      "status": "SCHOOL"
+    },
+    {
+      "week": 5,
+      "start": "01.02.2027",
+      "end": "05.02.2027",
+      "holidayRaw": "05.02.2027 : CUTI TBC",
+      "schoolDays": 4,
+      "cumulativeSchoolDays": 23,
+      "sourceRow": 7,
+      "status": "PARTIAL"
+    },
+    {
+      "week": 6,
+      "start": "08.02.2027",
+      "end": "12.02.2027",
+      "holidayRaw": "08-12.02.2027 : CUTI TBC / AWAL RAMADHAN",
+      "schoolDays": 0,
+      "cumulativeSchoolDays": 23,
+      "sourceRow": 8,
+      "status": "NO_SCHOOL"
+    },
+    {
+      "week": 7,
+      "start": "15.02.2027",
+      "end": "19.02.2027",
+      "holidayRaw": "",
+      "schoolDays": 5,
+      "cumulativeSchoolDays": 28,
+      "sourceRow": 9,
+      "status": "SCHOOL"
+    },
+    {
+      "week": 8,
+      "start": "22.02.2027",
+      "end": "26.02.2027",
+      "holidayRaw": "",
+      "schoolDays": 5,
+      "cumulativeSchoolDays": 33,
+      "sourceRow": 10,
+      "status": "SCHOOL"
+    },
+    {
+      "week": 9,
+      "start": "01.03.2027",
+      "end": "05.03.2027",
+      "holidayRaw": "",
+      "schoolDays": 5,
+      "cumulativeSchoolDays": 38,
+      "sourceRow": 11,
+      "status": "SCHOOL"
+    },
+    {
+      "week": 10,
+      "start": "15.03.2027",
+      "end": "19.03.2027",
+      "holidayRaw": "",
+      "schoolDays": 5,
+      "cumulativeSchoolDays": 43,
+      "sourceRow": 13,
+      "status": "SCHOOL"
+    },
+    {
+      "week": 11,
+      "start": "22.03.2027",
+      "end": "26.03.2027",
+      "holidayRaw": "23.03.20267 : HARI KEPUTERAAN SULTAN JOHOR",
+      "schoolDays": 4,
+      "cumulativeSchoolDays": 47,
+      "sourceRow": 14,
+      "status": "PARTIAL"
+    },
+    {
+      "week": 12,
+      "start": "29.03.2027",
+      "end": "02.04.2027",
+      "holidayRaw": "",
+      "schoolDays": 5,
+      "cumulativeSchoolDays": 52,
+      "sourceRow": 15,
+      "status": "SCHOOL"
+    },
+    {
+      "week": 13,
+      "start": "05.04.2027",
+      "end": "09.04.2027",
+      "holidayRaw": "",
+      "schoolDays": 5,
+      "cumulativeSchoolDays": 57,
+      "sourceRow": 16,
+      "status": "SCHOOL"
+    },
+    {
+      "week": 14,
+      "start": "12.04.2027",
+      "end": "16.04.2027",
+      "holidayRaw": "",
+      "schoolDays": 5,
+      "cumulativeSchoolDays": 62,
+      "sourceRow": 17,
+      "status": "SCHOOL"
+    },
+    {
+      "week": 15,
+      "start": "19.04.2027",
+      "end": "23.04.2027",
+      "holidayRaw": "",
+      "schoolDays": 5,
+      "cumulativeSchoolDays": 67,
+      "sourceRow": 18,
+      "status": "SCHOOL"
+    },
+    {
+      "week": 16,
+      "start": "26.04.2027",
+      "end": "30.04.2027",
+      "holidayRaw": "",
+      "schoolDays": 5,
+      "cumulativeSchoolDays": 72,
+      "sourceRow": 19,
+      "status": "SCHOOL"
+    },
+    {
+      "week": 17,
+      "start": "03.05.2027",
+      "end": "07.05.2027",
+      "holidayRaw": "",
+      "schoolDays": 5,
+      "cumulativeSchoolDays": 77,
+      "sourceRow": 20,
+      "status": "SCHOOL"
+    },
+    {
+      "week": 18,
+      "start": "10.05.2027",
+      "end": "14.05.2027",
+      "holidayRaw": "",
+      "schoolDays": 5,
+      "cumulativeSchoolDays": 82,
+      "sourceRow": 21,
+      "status": "SCHOOL"
+    },
+    {
+      "week": 19,
+      "start": "17.05.2027",
+      "end": "21.05.2027",
+      "holidayRaw": "17-21.05.2027 : CUTI HARI RAYA KORBAN / HARI WESAK",
+      "schoolDays": 0,
+      "cumulativeSchoolDays": 82,
+      "sourceRow": 22,
+      "status": "NO_SCHOOL"
+    },
+    {
+      "week": 20,
+      "start": "07.06.2027",
+      "end": "11.06.2027",
+      "holidayRaw": "07.06.2027 : HARI KEPUTERAAN AGONG",
+      "schoolDays": 4,
+      "cumulativeSchoolDays": 86,
+      "sourceRow": 24,
+      "status": "PARTIAL"
+    },
+    {
+      "week": 21,
+      "start": "14.06.2027",
+      "end": "18.06.2027",
+      "holidayRaw": "",
+      "schoolDays": 5,
+      "cumulativeSchoolDays": 91,
+      "sourceRow": 25,
+      "status": "SCHOOL"
+    },
+    {
+      "week": 22,
+      "start": "21.06.2027",
+      "end": "25.06.2027",
+      "holidayRaw": "",
+      "schoolDays": 5,
+      "cumulativeSchoolDays": 96,
+      "sourceRow": 26,
+      "status": "SCHOOL"
+    },
+    {
+      "week": 23,
+      "start": "28.06.2027",
+      "end": "02.07.2027",
+      "holidayRaw": "",
+      "schoolDays": 5,
+      "cumulativeSchoolDays": 101,
+      "sourceRow": 27,
+      "status": "SCHOOL"
+    },
+    {
+      "week": 24,
+      "start": "05.07.2027",
+      "end": "09.07.2027",
+      "holidayRaw": "",
+      "schoolDays": 5,
+      "cumulativeSchoolDays": 106,
+      "sourceRow": 28,
+      "status": "SCHOOL"
+    },
+    {
+      "week": 25,
+      "start": "12.07.2027",
+      "end": "16.07.2027",
+      "holidayRaw": "",
+      "schoolDays": 5,
+      "cumulativeSchoolDays": 111,
+      "sourceRow": 29,
+      "status": "SCHOOL"
+    },
+    {
+      "week": 26,
+      "start": "19.07.2027",
+      "end": "23.07.2027",
+      "holidayRaw": "",
+      "schoolDays": 5,
+      "cumulativeSchoolDays": 116,
+      "sourceRow": 30,
+      "status": "SCHOOL"
+    },
+    {
+      "week": 27,
+      "start": "26.07.2027",
+      "end": "30.07.2027",
+      "holidayRaw": "",
+      "schoolDays": 5,
+      "cumulativeSchoolDays": 121,
+      "sourceRow": 31,
+      "status": "SCHOOL"
+    },
+    {
+      "week": 28,
+      "start": "02.08.2027",
+      "end": "06.08.2027",
+      "holidayRaw": "",
+      "schoolDays": 5,
+      "cumulativeSchoolDays": 126,
+      "sourceRow": 32,
+      "status": "SCHOOL"
+    },
+    {
+      "week": 29,
+      "start": "09.08.2027",
+      "end": "13.08.2027",
+      "holidayRaw": "",
+      "schoolDays": 5,
+      "cumulativeSchoolDays": 131,
+      "sourceRow": 33,
+      "status": "SCHOOL"
+    },
+    {
+      "week": 30,
+      "start": "16.08.2027",
+      "end": "20.08.2027",
+      "holidayRaw": "16.08.2027 : CUTI GANTI MAULIDUL RASUL",
+      "schoolDays": 4,
+      "cumulativeSchoolDays": 135,
+      "sourceRow": 34,
+      "status": "PARTIAL"
+    },
+    {
+      "week": 31,
+      "start": "23.08.2027",
+      "end": "27.08.2027",
+      "holidayRaw": "",
+      "schoolDays": 5,
+      "cumulativeSchoolDays": 140,
+      "sourceRow": 35,
+      "status": "SCHOOL"
+    },
+    {
+      "week": 32,
+      "start": "06.09.2027",
+      "end": "10.09.2027",
+      "holidayRaw": "",
+      "schoolDays": 5,
+      "cumulativeSchoolDays": 145,
+      "sourceRow": 37,
+      "status": "SCHOOL"
+    },
+    {
+      "week": 33,
+      "start": "13.09.2027",
+      "end": "17.09.2027",
+      "holidayRaw": "16.09.2027 : CUTI HARI MALAYSIA",
+      "schoolDays": 4,
+      "cumulativeSchoolDays": 149,
+      "sourceRow": 38,
+      "status": "PARTIAL"
+    },
+    {
+      "week": 34,
+      "start": "20.09.2027",
+      "end": "24.09.2027",
+      "holidayRaw": "",
+      "schoolDays": 5,
+      "cumulativeSchoolDays": 154,
+      "sourceRow": 39,
+      "status": "SCHOOL"
+    },
+    {
+      "week": 35,
+      "start": "27.09.2027",
+      "end": "01.10.2027",
+      "holidayRaw": "",
+      "schoolDays": 5,
+      "cumulativeSchoolDays": 159,
+      "sourceRow": 40,
+      "status": "SCHOOL"
+    },
+    {
+      "week": 36,
+      "start": "04.10.2027",
+      "end": "08.10.2027",
+      "holidayRaw": "",
+      "schoolDays": 5,
+      "cumulativeSchoolDays": 164,
+      "sourceRow": 41,
+      "status": "SCHOOL"
+    },
+    {
+      "week": 37,
+      "start": "11.10.2027",
+      "end": "15.10.2027",
+      "holidayRaw": "",
+      "schoolDays": 5,
+      "cumulativeSchoolDays": 169,
+      "sourceRow": 42,
+      "status": "SCHOOL"
+    },
+    {
+      "week": 38,
+      "start": "18.10.2027",
+      "end": "22.10.2027",
+      "holidayRaw": "",
+      "schoolDays": 5,
+      "cumulativeSchoolDays": 174,
+      "sourceRow": 43,
+      "status": "SCHOOL"
+    },
+    {
+      "week": 39,
+      "start": "25.10.2027",
+      "end": "29.10.2027",
+      "holidayRaw": "28.10.2027 : CUTI DEEPAVALI",
+      "schoolDays": 4,
+      "cumulativeSchoolDays": 178,
+      "sourceRow": 44,
+      "status": "PARTIAL"
+    },
+    {
+      "week": 40,
+      "start": "01.11.2027",
+      "end": "05.11.2027",
+      "holidayRaw": "",
+      "schoolDays": 5,
+      "cumulativeSchoolDays": 183,
+      "sourceRow": 45,
+      "status": "SCHOOL"
+    },
+    {
+      "week": 41,
+      "start": "08.11.2027",
+      "end": "12.11.2027",
+      "holidayRaw": "",
+      "schoolDays": 5,
+      "cumulativeSchoolDays": 188,
+      "sourceRow": 46,
+      "status": "SCHOOL"
+    },
+    {
+      "week": 42,
+      "start": "15.11.2027",
+      "end": "19.11.2027",
+      "holidayRaw": "",
+      "schoolDays": 5,
+      "cumulativeSchoolDays": 193,
+      "sourceRow": 47,
+      "status": "SCHOOL"
+    },
+    {
+      "week": 43,
+      "start": "22.11.2027",
+      "end": "26.11.2027",
+      "holidayRaw": "",
+      "schoolDays": 5,
+      "cumulativeSchoolDays": 198,
+      "sourceRow": 48,
+      "status": "SCHOOL"
+    },
+    {
+      "week": 44,
+      "start": "29.11.2027",
+      "end": "02.12.2027",
+      "holidayRaw": "",
+      "schoolDays": 5,
+      "cumulativeSchoolDays": 203,
+      "sourceRow": 49,
+      "status": "SCHOOL"
+    }
+  ],
+  "termBreaks": [
+    {
+      "sourceRow": 12,
+      "startRaw": "06.03.2027",
+      "endRaw": "14.03.2027",
+      "holidayRaw": "CUTI PENGGAL I TAHUN 2027",
+      "days": 9,
+      "type": "TERM_BREAK"
+    },
+    {
+      "sourceRow": 23,
+      "startRaw": "22.05.2027",
+      "endRaw": "06.06.2027",
+      "holidayRaw": "CUTI PERTENGAHAN TAHUN 2027",
+      "days": 16,
+      "type": "TERM_BREAK"
+    },
+    {
+      "sourceRow": 36,
+      "startRaw": "28.08.2027",
+      "endRaw": "05.09.2027",
+      "holidayRaw": "CUTI PENGGAL II TAHUN 2027",
+      "days": 9,
+      "type": "TERM_BREAK"
+    },
+    {
+      "sourceRow": 50,
+      "startRaw": "04.12.2027",
+      "endRaw": "31.12.2027",
+      "holidayRaw": "CUTI AKHIR PERSEKOLAHN TAHUN 2027",
+      "days": 28,
+      "type": "SCHOOL_BREAK"
+    }
+  ],
+  "publicHolidays": [
+    {
+      "number": 1,
+      "name": "THAIPUSAM",
+      "dateRaw": "22.01.2027",
+      "dayCode": "J",
+      "days": 1,
+      "noteRaw": "",
+      "sourceRow": 5
+    },
+    {
+      "number": 2,
+      "name": "TAHUN BARU CINA & AWAL RAMADHAN",
+      "dateRaw": "05-12.02.2027",
+      "dayCode": "J-K",
+      "days": 6,
+      "noteRaw": "CUTI TAMB KPM : 05,09-12.02.2027",
+      "sourceRow": 6
+    },
+    {
+      "number": 3,
+      "name": "AWAL RAMADHAN",
+      "dateRaw": "08.02.2027",
+      "dayCode": "I",
+      "days": 0,
+      "noteRaw": "",
+      "sourceRow": 7
+    },
+    {
+      "number": 4,
+      "name": "HARI RAYA AIDILFITRI",
+      "dateRaw": "10-11.03.2027",
+      "dayCode": "R-K",
+      "days": 0,
+      "noteRaw": "CUTI PENGGAL I TAHUN 2027",
+      "sourceRow": 8
+    },
+    {
+      "number": 5,
+      "name": "HARI KEPUTERAAN SULTAN JOHOR",
+      "dateRaw": "23.03.2027",
+      "dayCode": "Se",
+      "days": 1,
+      "noteRaw": "",
+      "sourceRow": 9
+    },
+    {
+      "number": 6,
+      "name": "HARI BURUH",
+      "dateRaw": "01.05.2027",
+      "dayCode": "Sa",
+      "days": 0,
+      "noteRaw": "",
+      "sourceRow": 10
+    },
+    {
+      "number": 7,
+      "name": "HARI RAYA AIDILADHA",
+      "dateRaw": "17-19.05.2027",
+      "dayCode": "I-R",
+      "days": 3,
+      "noteRaw": "CUTI TAMB KPM : 18-19.05.2027",
+      "sourceRow": 11
+    },
+    {
+      "number": 8,
+      "name": "HARI WESAK",
+      "dateRaw": "20.05.2027",
+      "dayCode": "K",
+      "days": 2,
+      "noteRaw": "CUTI TAMB KPM : 21.05.2027",
+      "sourceRow": 12
+    },
+    {
+      "number": 9,
+      "name": "AWAL MUHARAM",
+      "dateRaw": "06.06.2027",
+      "dayCode": "A",
+      "days": 0,
+      "noteRaw": "",
+      "sourceRow": 13
+    },
+    {
+      "number": 10,
+      "name": "HARI KEPUTERAAN YDPA",
+      "dateRaw": "07.06.2027",
+      "dayCode": "I",
+      "days": 1,
+      "noteRaw": "",
+      "sourceRow": 14
+    },
+    {
+      "number": 11,
+      "name": "HARI HOL",
+      "dateRaw": "10.07.2027",
+      "dayCode": "Sa",
+      "days": 0,
+      "noteRaw": "",
+      "sourceRow": 15
+    },
+    {
+      "number": 12,
+      "name": "MAULIDUR RASUL",
+      "dateRaw": "15.08.2027",
+      "dayCode": "A",
+      "days": 1,
+      "noteRaw": "CUTI GANTI : 16.08.2027",
+      "sourceRow": 16
+    },
+    {
+      "number": 13,
+      "name": "HARI KEBANGSAAN",
+      "dateRaw": "31.08.2027",
+      "dayCode": "Se",
+      "days": 0,
+      "noteRaw": "CUTI PENGGAL II TAHUN 2027",
+      "sourceRow": 17
+    },
+    {
+      "number": 14,
+      "name": "HARI MALAYSIA",
+      "dateRaw": "16.09.2027",
+      "dayCode": "K",
+      "days": 1,
+      "noteRaw": "",
+      "sourceRow": 18
+    },
+    {
+      "number": 15,
+      "name": "DEEPAVALI",
+      "dateRaw": "28.10.2027",
+      "dayCode": "K",
+      "days": 1,
+      "noteRaw": "",
+      "sourceRow": 19
+    },
+    {
+      "number": 16,
+      "name": "KRISMAS",
+      "dateRaw": "25.12.2027",
+      "dayCode": "Sa",
+      "days": 0,
+      "noteRaw": "CUTI AKHIR TAHUN 2027",
+      "sourceRow": 20
+    }
+  ],
+  "schoolEventsSuggested": [
+    {
+      "number": 1,
+      "name": "HARI SUKAN",
+      "dateRaw": "",
+      "dayCode": "",
+      "days": 1,
+      "noteRaw": "4 HARI SEKOLAH LAYAK MOHON CUTI PERISTIWA KEPADA PPD (JIKA PERLU)",
+      "sourceRow": 23
+    },
+    {
+      "number": 2,
+      "name": "MESYUARAT AGONG PIBG",
+      "dateRaw": "",
+      "dayCode": "",
+      "days": 1,
+      "noteRaw": "",
+      "sourceRow": 24
+    },
+    {
+      "number": 3,
+      "name": "HARI TERBUKA",
+      "dateRaw": "",
+      "dayCode": "",
+      "days": 1,
+      "noteRaw": "",
+      "sourceRow": 25
+    },
+    {
+      "number": 4,
+      "name": "HARI KO KURIKULUM",
+      "dateRaw": "",
+      "dayCode": "",
+      "days": 1,
+      "noteRaw": "",
+      "sourceRow": 26
+    },
+    {
+      "number": 5,
+      "name": "HARI GRADUASI/APRESIASI",
+      "dateRaw": "",
+      "dayCode": "",
+      "days": 1,
+      "noteRaw": "",
+      "sourceRow": 27
+    }
+  ],
+  "summary": {
+    "academicWeeksTimesFive": 220,
+    "publicHolidayDays": 17,
+    "schoolDaysAfterPublicHolidays": 203,
+    "schoolEventSuggestedDays": 4,
+    "schoolEventDaysUsedInAcademicCalculation": 2,
+    "assessmentDays": 10,
+    "remainingAcademicDays": 191,
+    "remainingAcademicWeeks": 38.2,
+    "minimumRequiredSchoolDays": 190,
+    "sourceNotes": [
+      "Sumber mengandungi catatan tarikh minggu 11: 23.03.20267 : HARI KEPUTERAAN SULTAN JOHOR; teks asal dikekalkan untuk semakan.",
+      "Sumber menyatakan 4 hari cuti peristiwa cadangan, tetapi pengiraan akademik sebenar menggunakan 2 hari; kedua-dua nilai dikekalkan.",
+      "Minggu 44 bertarikh 29.11.2027 hingga 02.12.2027 tetapi lajur HARI menyatakan 5; nilai sumber dikekalkan.",
+      "Helaian CUTI UMUM JOHOR menyatakan 17 hari cuti umum dan 203 hari persekolahan selepas cuti umum.",
+      "Helaian CUTI UMUM JOHOR menyenaraikan 5 cadangan cuti peristiwa dengan 1 hari setiap baris (jumlah baris 5 hari), tetapi baris jumlah menyatakan 4 hari; kedua-duanya dikekalkan untuk semakan."
+    ],
+    "schoolEventSuggestedItemsDays": 5
+  },
+  "sourceMetadata": {
+    "weekCount": 44,
+    "publicHolidayCount": 16,
+    "schoolEventSuggestionCount": 5,
+    "sourcePreserved": true
+  }
+}

@@ -1,0 +1,21 @@
+node_modules/
+.env
+.env.*
+!.env.example
+.dev.vars
+.wrangler/
+client/dist/
+
+# Private school data and local runtime state
+server/data/local-db.json
+server/data/local-db.json.tmp
+server/data/auth-accounts.json
+server/data/auth-accounts.json.tmp
+uploads/*
+exports/*
+!uploads/.gitkeep
+!exports/.gitkeep
+private-cloudflare-migration/
+*.private.zip
+*_PRIVATE.zip
+.DS_Store

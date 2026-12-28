@@ -1,0 +1,38 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "erpt-cloud-edition",
+  "main": "cloudflare/index.js",
+  "compatibility_date": "2026-12-24",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "assets": {
+    "directory": "./client/dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "erpt-cloud-db",
+      "database_id": "REPLACE_WITH_D1_DATABASE_ID",
+      "migrations_dir": "cloudflare/migrations"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "RPT_FILES",
+      "bucket_name": "erpt-cloud-files"
+    }
+  ],
+  "vars": {
+    "BOOTSTRAP_ADMIN_ID": "admin",
+    "ADMIN_SESSION_HOURS": "8",
+    "MAX_UPLOAD_MB": "8",
+    "MAX_BATCH_MB": "16",
+    "DEFAULT_TEMPLATE_R2_KEY": "templates/Template_RPT_Sekolah_2027_Takwim_Johor_v3_Bordered.xlsx"
+  },
+  "observability": {
+    "enabled": true
+  }
+}

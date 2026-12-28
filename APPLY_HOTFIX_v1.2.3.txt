@@ -1,0 +1,18 @@
+HOTFIX SISTEM ANALISIS RPT v1.2.3
+
+Sasaran: projek v1.2.2 yang memaparkan ralat
+"Cannot read properties of undefined (reading 'sheets')" ketika membuka RPT selepas disimpan.
+
+LANGKAH SELAMAT
+1. Hentikan aplikasi dalam Terminal VS Code dengan Ctrl+C.
+2. Sandarkan folder server/data, uploads, templates dan fail .env.
+3. Ekstrak ZIP hotfix ini.
+4. Salin kandungan folder RPT_Hotfix_v1.2.3 ke akar projek Sistem_Analisis_RPT_Node_v1.2.2. Benarkan fail kod digantikan.
+5. Jangan padam server/data/local-db.json atau fail dalam uploads.
+6. Jalankan npm run check, npm test dan npm run dev.
+7. Buka semula Bank RPT dan pilih kad RPT yang sudah disimpan. Tidak perlu import semula sumber atau jana semula.
+
+Nota:
+- Hotfix tidak mengubah fail template asal. Ia menormalkan OOXML dalam memori sebelum ExcelJS membaca workbook.
+- Tiada dependency baharu diperkenalkan; JSZip telah disenaraikan dalam package v1.2.2.
+- Jika npm package pada projek lama belum dipasang, jalankan npm install dahulu.

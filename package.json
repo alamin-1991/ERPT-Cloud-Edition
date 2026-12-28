@@ -1,0 +1,54 @@
+{
+  "name": "sistem-analisis-rpt",
+  "version": "1.2.63",
+  "private": true,
+  "type": "module",
+  "description": "Sistem Analisis RPT · eksport Word (.docx) A4 landskap dengan reka letak menyerupai cetakan PDF",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "dev": "concurrently -k -n API,WEB -c blue,green \"npm:dev:server\" \"npm:dev:client\"",
+    "dev:server": "node --watch server/index.js",
+    "dev:client": "vite --host 127.0.0.1",
+    "build": "vite build",
+    "start": "node server/index.js",
+    "test": "node --test tests/*.test.js",
+    "check": "node --check shared/app-version.js && node --check server/index.js && node --check server/services/docx-document-xml.js && node --check server/services/docx-exporter.js && node --check shared/kp2027-layout.js && node --check server/services/sains-t1-output-layout.js && node --check server/services/standard-rpt-pdf.js && node --check server/services/standard-pdf-template-profile.js && node --check server/services/standard-rpt-output.js && node --check server/services/term-break-merge.js && node --check server/services/file-parser.js && node --check server/services/legacy-week.js && node --check server/services/docx-parser.js && node --check server/services/word-xml-parser.js && node --check server/services/curriculum-transition.js && node --check server/services/source-normalizer.js && node --check server/services/calendar-parser.js && node --check server/services/week-date-filter.js && node --check server/services/column-schema.js && node --check server/services/scheduler.js && node --check server/services/week-distributor.js && node --check server/services/template-exporter.js && node --check server/services/merged-cell-utils.js && node --check server/services/ooxml-tags.js && node --check server/services/ooxml-workbook.js && node --check server/services/subject-catalog.js && node --check server/services/admin-session.js && node --check server/services/auth-accounts.js && node --check server/services/pjpk-row-layout.js && node --check server/services/pjpk-source-splitter.js && node --check server/services/batch-generation.js && node --check server/services/batch-upload-file.js && node --check server/services/rpt-output-schema.js && node --check server/services/template-record.js && node --check server/storage/local-store.js && node --check server/storage/gas-store.js && node --check client/src/week-display.js && node --check client/src/import-rpt-availability.js && node --check client/src/rpt-print-layout.js && node --check server/services/target-calendar-events.js && node --check server/services/english-output-layout.js && node --check server/services/source-holiday-policy.js && node --check server/services/standard-rpt-output.js && node --check server/services/template-exporter.js && node --check server/storage/d1-store.js && node --check server/services/d1-auth-accounts.js && node --check cloudflare/index.js && node --check scripts/prepare-cloudflare-migration.mjs && node --check scripts/upload-r2-manifest.mjs",
+    "build:cloud": "vite build",
+    "deploy:cloud": "npm run build:cloud && npx wrangler deploy",
+    "cf:types": "npx wrangler types"
+  },
+  "dependencies": {
+    "cheerio": "^1.1.2",
+    "cors": "^2.8.5",
+    "csv-parse": "^6.1.0",
+    "dotenv": "^17.2.3",
+    "exceljs": "^4.4.0",
+    "express": "^5.2.1",
+    "helmet": "^8.1.0",
+    "jszip": "^3.10.1",
+    "lucide-react": "^0.468.0",
+    "mammoth": "^1.11.0",
+    "multer": "^2.0.2",
+    "pdf-parse": "^1.1.1",
+    "prosemirror-commands": "^1.7.1",
+    "prosemirror-history": "^1.4.1",
+    "prosemirror-keymap": "^1.2.3",
+    "prosemirror-model": "^1.25.0",
+    "prosemirror-schema-basic": "^1.2.4",
+    "prosemirror-schema-list": "^1.5.1",
+    "prosemirror-state": "^1.4.3",
+    "prosemirror-tables": "^1.7.1",
+    "prosemirror-view": "^1.40.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "xlsx": "^0.18.5",
+    "word-extractor": "^1.0.4"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^6.3.1",
+    "concurrently": "^9.2.1",
+    "vite": "^8.4.0"
+  }
+}

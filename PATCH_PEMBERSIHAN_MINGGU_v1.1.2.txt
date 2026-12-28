@@ -1,0 +1,28 @@
+SISTEM ANALISIS RPT — PATCH v1.1.2
+
+TUJUAN
+Membuang rekod minggu yang mempunyai nombor minggu tetapi medan TARIKH hanya mengandungi satu tarikh mula, contohnya:
+  Minggu 2 | 11.01.2027
+
+Mengekalkan julat lengkap seperti:
+  Minggu 2 | 11.01.2027 – 15.01.2027
+
+CARA PASANG
+1. Hentikan server lama: buka terminal yang menjalankan RUN_WEBAPP.bat dan tekan Ctrl+C.
+2. Buat salinan backup folder projek (copy folder keseluruhan).
+3. Ekstrak ZIP patch ke satu folder sementara.
+4. Salin kandungan folder patch (server, tests, docs, package.json, README.md, CHANGELOG.md) ke folder projek asal yang mengandungi package.json.
+5. Pilih Replace files apabila Windows bertanya.
+6. Jalankan RUN_WEBAPP.bat semula.
+7. Refresh browser menggunakan Ctrl+F5.
+
+DATA LAMA
+- Jangan padam server/data/local-db.json.
+- Jangan reset pangkalan data.
+- Mod tempatan menjalankan migrasi sekali sahaja semasa startup dan membersihkan rekod sumber serta RPT yang telah dijana.
+- Jika anda menggunakan Google Sheets Bridge, gantikan kandungan Apps Script dengan server/gas-bridge/Code.gs yang baharu dan Deploy > Manage deployments > Edit > New version > Deploy. Jika bridge lama belum dikemas kini, aplikasi masih boleh dibuka dan membersihkan RPT yang dibuka secara berperingkat.
+
+UJIAN
+- 25/25 ujian automatik lulus.
+- Node --check lulus untuk fail server utama dan GAS Bridge.
+- Vite build dan browser test belum dijalankan dalam persekitaran penyediaan.
