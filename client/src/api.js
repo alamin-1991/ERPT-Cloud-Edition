@@ -8,9 +8,13 @@ export async function api(path, options = {}) {
   if (!response.ok) {
     if (contentType.includes('application/json')) {
       const data = await response.json();
-      throw new Error(data.error || data.message || `Ralat HTTP ${response.status}`);
+      const error = new Error(data.error || data.message || `Ralat HTTP ${response.status}`);
+      error.status = response.status;
+      throw error;
     }
-    throw new Error(`Ralat HTTP ${response.status}`);
+    const error = new Error(`Ralat HTTP ${response.status}`);
+    error.status = response.status;
+    throw error;
   }
   if (contentType.includes('application/json')) return response.json();
   return response;

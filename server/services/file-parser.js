@@ -1,9 +1,10 @@
-import { createRequire } from 'node:module';
 import JSZip from 'jszip';
 import path from 'node:path';
 import * as XLSX from 'xlsx';
 import mammoth from 'mammoth';
 import * as cheerio from 'cheerio';
+import pdfParse from 'pdf-parse';
+import WordExtractor from 'word-extractor';
 import { parseDocxRPT } from './docx-parser.js';
 import { parseWordDateRange } from './word-xml-parser.js';
 import { buildCurriculumContext, detectCurriculumFramework } from './curriculum-transition.js';
@@ -15,10 +16,6 @@ import { parseStandardRPTPageLayouts, pdfPageWidth, STANDARD_RPT_PDF_START_PAGE 
 import { buildStandardPdfSourceProfile } from './standard-pdf-template-profile.js';
 import { splitPJPKSourceRow } from './pjpk-source-splitter.js';
 import { isPJPKSummaryHeaderRow, isPJPKSourceLayout, isPJPKTermBreakSourceRow, isPJPKSubjectName } from './pjpk-row-layout.js';
-
-const require = createRequire(import.meta.url);
-const pdfParse = require('pdf-parse');
-const WordExtractor = require('word-extractor');
 
 
 function cellText(value) {

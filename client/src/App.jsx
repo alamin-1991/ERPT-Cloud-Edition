@@ -7,6 +7,8 @@ import {
 } from 'lucide-react';
 import TopNavigation from './components/TopNavigation.jsx';
 import { api, downloadBlob, jsonBody } from './api.js';
+import { requestBrowserRPTPreview } from './rpt-preview-client.js';
+import { parseRPTInWorker } from './workers/parse-rpt.js';
 import { isWeekGroupContinuation, isRedundantWeekMaterialRow } from './week-display.js';
 import { buildRPTPrintDocument, normalizeStandardPdfMeetingRows, shouldOmitRPTContinuationCell } from './rpt-print-layout.js';
 import { getPJPKPreviewColumnWidths, isPJPKSubject } from './pjpk-display-layout.js';
@@ -279,6 +281,7 @@ function ImportPage({subjects=[],plans=[],onImported,onBatchGenerated,notify,def
   const [sourceYear,setSourceYear]=useState('2026');
   const [targetYear,setTargetYear]=useState('2027');
   const [preview,setPreview]=useState(null);
+  const [singlePreparedGroups,setSinglePreparedGroups]=useState([]);
   const [loading,setLoading]=useState(false);
   const [progress,setProgress]=useState('');
 
@@ -286,25 +289,45 @@ function ImportPage({subjects=[],plans=[],onImported,onBatchGenerated,notify,def
   // unchanged so teachers can continue using the existing review process.
   const [batchFiles,setBatchFiles]=useState([]);
   const [batchPreview,setBatchPreview]=useState(null);
+  const [batchParsedEntries,setBatchParsedEntries]=useState([]);
   const [batchBusy,setBatchBusy]=useState(false);
   const [batchProgress,setBatchProgress]=useState('');
   const [batchImported,setBatchImported]=useState(null);
   const [batchGenerationResult,setBatchGenerationResult]=useState(null);
   const [batchTargetYear,setBatchTargetYear]=useState(String(defaultTargetYear));
 
-  const makeForm=()=>{const form=new FormData();form.append('file',file);form.append('level',level);form.append('subject',subject);form.append('processMode',processMode);form.append('sourceYear',sourceYear);form.append('targetYear',targetYear);return form;};
+  const singleImportMeta=()=>({
+    level:level==='all'?'all':Number(level), subject, processMode,
+    sourceYear:Number(sourceYear), targetYear:Number(targetYear), role:processMode
+  });
+  const makePreparedUploadForm=(sourceFile,meta,parser,warnings,groups)=>{
+    const form=new FormData();
+    form.append('file',sourceFile,sourceFile.name);
+    form.append('meta',JSON.stringify(meta));
+    form.append('parser',String(parser||''));
+    form.append('warnings',JSON.stringify(warnings||[]));
+    form.append('groups',JSON.stringify(groups||[]));
+    return form;
+  };
   const readPreview=async()=>{
     if(!subject)return notify('Pilih atau daftarkan mata pelajaran dalam Tetapan Subjek dahulu.');
     if(!file)return notify('Pilih fail RPT dahulu.');
-    setLoading(true);setProgress('Membaca fail dan mengenal pasti struktur jadual...');setPreview(null);
-    try{const result=await api('/sources/preview',{method:'POST',body:makeForm()});setPreview(result.preview);setProgress('Pratonton berjaya disediakan. Semak ringkasan sebelum menyimpan.');}
-    catch(error){setProgress('');notify(error.message);}finally{setLoading(false);}
+    setLoading(true);setProgress('Membaca fail RPT dalam pelayar...');setPreview(null);setSinglePreparedGroups([]);
+    try{
+      const result=await parseRPTInWorker(file,singleImportMeta(),message=>setProgress(message));
+      setSinglePreparedGroups(result.preparedGroups||[]);
+      setPreview(result.preview);
+      setProgress('Pratonton berjaya disediakan. Semak ringkasan sebelum menyimpan.');
+    }catch(error){setProgress('');notify(error.message);}finally{setLoading(false);}
   };
   const confirmImport=async()=>{
-    if(!file||!preview)return;
-    setLoading(true);setProgress('Menyimpan fail sumber dan rekod yang telah dibaca...');
-    try{const result=await api('/sources/upload',{method:'POST',body:makeForm()});setProgress('Import selesai.');await onImported(result);}
-    catch(error){setProgress('');notify(error.message);}finally{setLoading(false);}
+    if(!file||!preview||!singlePreparedGroups.length)return;
+    setLoading(true);setProgress('Menghantar rekod yang telah dibaca ke Cloudflare dan menyimpan fail asal...');
+    try{
+      const form=makePreparedUploadForm(file,singleImportMeta(),preview.parser,preview.warnings,singlePreparedGroups);
+      const result=await api('/sources/upload-parsed',{method:'POST',body:form});
+      setProgress('Import selesai.');setSinglePreparedGroups([]);await onImported(result);
+    }catch(error){setProgress('');notify(error.message);}finally{setLoading(false);}
   };
 
   const addBatchFiles=files=>{
@@ -325,6 +348,7 @@ function ImportPage({subjects=[],plans=[],onImported,onBatchGenerated,notify,def
     });
     setBatchFiles(old=>[...old,...defaults]);
     setBatchPreview(null);
+    setBatchParsedEntries([]);
     setBatchImported(null);
     setBatchGenerationResult(null);
     setBatchProgress('');
@@ -332,49 +356,81 @@ function ImportPage({subjects=[],plans=[],onImported,onBatchGenerated,notify,def
   const updateBatchItem=(id,patch)=>{
     setBatchFiles(old=>old.map(item=>item.id===id?{...item,...patch}:item));
     setBatchPreview(null);
+    setBatchParsedEntries([]);
     setBatchImported(null);
     setBatchGenerationResult(null);
   };
   const removeBatchItem=id=>{
     setBatchFiles(old=>old.filter(item=>item.id!==id));
     setBatchPreview(null);
+    setBatchParsedEntries([]);
     setBatchImported(null);
     setBatchGenerationResult(null);
-  };
-  const makeBatchForm=()=>{
-    const form=new FormData();
-    form.append('items',JSON.stringify(batchFiles.map(item=>({
-      subject:item.subject,
-      level:item.level,
-      sourceYear:Number(item.sourceYear),
-      targetYear:Number(batchTargetYear),
-      processMode:'calendar'
-    }))));
-    batchFiles.forEach(item=>form.append('files',item.file,item.file.name));
-    return form;
   };
   const readBatchPreview=async()=>{
     if(!batchFiles.length)return notify('Pilih sekurang-kurangnya satu fail RPT.');
     const missing=batchFiles.find(item=>!item.subject||!item.sourceYear);
     if(missing)return notify(`Lengkapkan subjek dan tahun sumber untuk ${missing.file.name}.`);
-    setBatchBusy(true);setBatchProgress('Membaca semua fail satu demi satu dan mengenal pasti tingkatan...');setBatchPreview(null);setBatchImported(null);setBatchGenerationResult(null);
+    setBatchBusy(true);setBatchProgress('Membaca fail satu demi satu dalam pelayar...');setBatchPreview(null);setBatchParsedEntries([]);setBatchImported(null);setBatchGenerationResult(null);
     try{
-      const result=await api('/sources/batch-preview',{method:'POST',body:makeBatchForm()});
-      setBatchPreview(result.preview);
-      setBatchProgress(result.preview.errorCount?`Pratonton selesai: ${result.preview.readyCount} fail berjaya, ${result.preview.errorCount} fail perlu diperbetulkan.`:`Pratonton selesai: ${result.preview.fileCount} fail dan ${result.preview.totalGroups} kumpulan RPT dikenal pasti.`);
+      const displayEntries=[];
+      const parsedEntries=[];
+      const total=batchFiles.length;
+      for(let index=0;index<total;index+=1){
+        const item=batchFiles[index];
+        const meta={level:item.level==='all'?'all':Number(item.level),subject:item.subject,sourceYear:Number(item.sourceYear),targetYear:Number(batchTargetYear),processMode:'calendar',role:'calendar'};
+        setBatchProgress(`Membaca fail ${index+1}/${total}: ${item.file.name}`);
+        try{
+          const result=await parseRPTInWorker(item.file,meta,message=>setBatchProgress(`Fail ${index+1}/${total}: ${message}`));
+          const preview=result.preview;
+          parsedEntries.push({file:item.file,meta,parser:preview.parser,warnings:preview.warnings||[],preparedGroups:result.preparedGroups||[]});
+          displayEntries.push({fileIndex:index+1,fileName:item.file.name,subject:item.subject,requestedLevel:item.level,sourceYear:item.sourceYear,parser:preview.parser,status:'READY',error:null,statistics:preview.statistics,groups:preview.groups||[],warnings:preview.warnings||[]});
+        }catch(error){
+          displayEntries.push({fileIndex:index+1,fileName:item.file.name,subject:item.subject,requestedLevel:item.level,sourceYear:item.sourceYear,status:'ERROR',error:error.message||'Fail tidak dapat dibaca.',statistics:null,groups:[],warnings:[]});
+        }
+      }
+      const successful=displayEntries.filter(entry=>entry.status==='READY');
+      const totalGroups=successful.reduce((sum,entry)=>sum+(entry.groups?.length||0),0);
+      const statKeys=['totalRecords','withWeek','withSK','withSP','withPrimaryContent','usingTitleFallback','needReview','removedLegacyHolidays','droppedEmptyRows','distributedSP','distributionNeedsReview','inferredSourceWeeks'];
+      const statistics=Object.fromEntries(statKeys.map(key=>[key,successful.reduce((sum,entry)=>sum+Number(entry.statistics?.[key]||0),0)]));
+      const preparedByFile=new Map(parsedEntries.map(entry=>[entry.file,entry]));
+      setBatchParsedEntries(batchFiles.map(item=>preparedByFile.get(item.file)).filter(Boolean));
+      const preview={fileCount:total,readyCount:successful.length,errorCount:total-successful.length,totalGroups,statistics,entries:displayEntries};
+      setBatchPreview(preview);
+      setBatchProgress(preview.errorCount?`Pratonton selesai: ${preview.readyCount} fail berjaya, ${preview.errorCount} fail perlu diperbetulkan.`:`Pratonton selesai: ${preview.fileCount} fail dan ${preview.totalGroups} kumpulan RPT dikenal pasti.`);
     }catch(error){setBatchProgress('');notify(error.message);}finally{setBatchBusy(false);}
   };
   const confirmBatchImport=async()=>{
-    if(!batchPreview||batchPreview.errorCount||!batchFiles.length)return;
-    setBatchBusy(true);setBatchProgress('Menyimpan semua fail sumber ke arkib...');
+    if(!batchPreview||batchPreview.errorCount||!batchParsedEntries.length)return;
+    setBatchBusy(true);setBatchProgress('Menyimpan fail sumber satu demi satu ke arkib...');
+    const savedSources=[];
+    let completedFiles=0;
     try{
-      const result=await api('/sources/batch-upload',{method:'POST',body:makeBatchForm()});
-      setBatchImported(result);
+      for(let index=0;index<batchParsedEntries.length;index+=1){
+        const entry=batchParsedEntries[index];
+        setBatchProgress(`Menyimpan fail ${index+1}/${batchParsedEntries.length}: ${entry.file.name}`);
+        const form=makePreparedUploadForm(entry.file,entry.meta,entry.parser,entry.warnings,entry.preparedGroups);
+        const result=await api('/sources/upload-parsed',{method:'POST',body:form});
+        savedSources.push(...(result.sources||[]));
+        completedFiles+=1;
+      }
+      const totalRecords=savedSources.reduce((sum,source)=>sum+Number(source.recordCount||0),0);
+      setBatchImported({ok:true,sources:savedSources,source:savedSources[0]||null,fileCount:completedFiles,sourceCount:savedSources.length,totalRecords,warnings:[...new Set(batchParsedEntries.flatMap(entry=>entry.warnings||[]))]});
       setBatchGenerationResult(null);
-      setBatchProgress(`${result.sourceCount} sumber RPT berjaya disimpan. Anda boleh jana semuanya dengan satu tindakan.`);
-      setBatchPreview(null);
-      setBatchFiles([]);
-    }catch(error){setBatchProgress('');notify(error.message);}finally{setBatchBusy(false);}
+      setBatchProgress(`${completedFiles} fail dan ${savedSources.length} kumpulan RPT berjaya disimpan. Anda boleh jana semuanya dengan satu tindakan.`);
+      setBatchPreview(null);setBatchFiles([]);setBatchParsedEntries([]);
+    }catch(error){
+      const remaining=batchParsedEntries.slice(completedFiles);
+      setBatchFiles(remaining.map((entry,index)=>({id:`retry-${Date.now()}-${index}-${entry.file.name}`,file:entry.file,subject:entry.meta.subject,level:String(entry.meta.level),sourceYear:String(entry.meta.sourceYear)})));
+      setBatchParsedEntries(remaining);setBatchPreview(null);
+      if(savedSources.length){
+        const totalRecords=savedSources.reduce((sum,source)=>sum+Number(source.recordCount||0),0);
+        setBatchImported({ok:true,partial:true,sources:savedSources,source:savedSources[0]||null,fileCount:completedFiles,sourceCount:savedSources.length,totalRecords,warnings:[]});
+        setBatchProgress(`Import berhenti selepas ${completedFiles} fail. ${savedSources.length} kumpulan telah disimpan; fail selebihnya belum disimpan. Semak Bank RPT sebelum mencuba semula fail yang tertinggal.`);
+      }else{
+        setBatchProgress('');notify(error.message);
+      }
+    }finally{setBatchBusy(false);}
   };
   const generateAllBatch=async()=>{
     const sourceIds=(batchImported?.sources||[]).map(source=>source.id).filter(Boolean);
@@ -403,7 +459,7 @@ function ImportPage({subjects=[],plans=[],onImported,onBatchGenerated,notify,def
         <div className="panel form-panel batch-import-panel">
           <div className="panel-heading"><div><h3>Import berbilang RPT</h3><p>Pilih beberapa fail RPT. ZIP PJPK akan diasingkan automatik kepada Tingkatan 1–5; Peralihan diabaikan.</p></div><span className="small-count">Maks. 30 fail</span></div>
           <div className="form-grid batch-global-fields">
-            <label className="field"><span>Tahun sasaran / takwim</span><input type="number" min="2000" max="2100" value={batchTargetYear} onChange={e=>{setBatchTargetYear(e.target.value);setBatchPreview(null);setBatchImported(null);}}/></label>
+            <label className="field"><span>Tahun sasaran / takwim</span><input type="number" min="2000" max="2100" value={batchTargetYear} onChange={e=>{setBatchTargetYear(e.target.value);setBatchPreview(null);setBatchParsedEntries([]);setBatchImported(null);}}/></label>
           </div>
           <label className="batch-file-picker"><input type="file" multiple accept=".doc,.docx,.xls,.xlsx,.csv,.pdf,.zip" onChange={event=>{addBatchFiles(event.target.files);event.target.value='';}}/><Upload size={21}/><strong>Pilih beberapa fail RPT</strong><span>PDF · Word · Excel · CSV · ZIP PJPK (T1–T5)</span></label>
           {batchFiles.length>0&&<div className="table-scroll batch-file-table"><table><thead><tr><th>Fail RPT</th><th>Subjek</th><th>Tingkatan</th><th>Tahun sumber</th><th>Tindakan</th></tr></thead><tbody>{batchFiles.map(item=><tr key={item.id}>
@@ -413,7 +469,7 @@ function ImportPage({subjects=[],plans=[],onImported,onBatchGenerated,notify,def
             <td><input type="number" min="2000" max="2100" value={item.sourceYear} onChange={e=>updateBatchItem(item.id,{sourceYear:e.target.value})}/></td>
             <td><button className="danger-text" type="button" onClick={()=>removeBatchItem(item.id)}>Buang</button></td>
           </tr>)}</tbody></table></div>}
-          {batchFiles.length>0&&<div className="button-row batch-button-row"><button className="button secondary" type="button" onClick={()=>{setBatchFiles([]);setBatchPreview(null);setBatchImported(null);setBatchProgress('');}} disabled={batchBusy}>Kosongkan</button><button className="button primary" type="button" onClick={readBatchPreview} disabled={batchBusy}>{batchBusy?<LoaderCircle className="spin" size={15}/>:<Search size={15}/>} Baca & pratonton</button></div>}
+          {batchFiles.length>0&&<div className="button-row batch-button-row"><button className="button secondary" type="button" onClick={()=>{setBatchFiles([]);setBatchPreview(null);setBatchParsedEntries([]);setBatchImported(null);setBatchProgress('');}} disabled={batchBusy}>Kosongkan</button><button className="button primary" type="button" onClick={readBatchPreview} disabled={batchBusy}>{batchBusy?<LoaderCircle className="spin" size={15}/>:<Search size={15}/>} Baca & pratonton</button></div>}
           {batchProgress&&<Notice kind={batchImported?'success':batchErrorCount?'warning':'info'}>{batchProgress}</Notice>}
           {batchPreview&&<div className="batch-preview-results">
             <div className="stats-grid compact-stats"><Stat label="Fail berjaya dibaca" value={batchPreview.readyCount} icon={FileText}/><Stat label="Fail perlu diperbetulkan" value={batchPreview.errorCount} icon={AlertCircle}/><Stat label="Kumpulan subjek/tingkatan" value={batchPreview.totalGroups} icon={BookOpen}/><Stat label="Jumlah rekod" value={batchPreview.statistics?.totalRecords||0} icon={FileSpreadsheet}/></div>
@@ -424,6 +480,7 @@ function ImportPage({subjects=[],plans=[],onImported,onBatchGenerated,notify,def
             {batchErrorCount>0&&<Notice kind="warning">Buang fail yang gagal atau betulkan pilihan subjek/tingkatan, kemudian jalankan pratonton sekali lagi. Tiada fail akan disimpan secara separa.</Notice>}
           </div>}
           {batchImported&&<div className="batch-generated-panel">
+            {batchImported.partial&&<Notice kind="warning">Sebahagian fail berjaya disimpan. Fail yang belum selesai kekal dalam senarai import; semak Bank RPT sebelum mencuba semula.</Notice>}
             <div className="panel-heading"><div><h3>Sumber berjaya diimport</h3><p>{batchImported.fileCount} fail · {batchImported.sourceCount} kumpulan RPT · {batchImported.totalRecords} rekod.</p></div><span className="status-badge ok">Diarkibkan</span></div>
             <div className="table-scroll"><table><thead><tr><th>Subjek</th><th>Tingkatan</th><th>Fail sumber</th><th>Rekod</th></tr></thead><tbody>{batchImported.sources.map(source=><tr key={source.id}><td>{source.subject}</td><td>Tingkatan {source.level}</td><td className="filename-cell">{source.fileName}</td><td>{source.recordCount}</td></tr>)}</tbody></table></div>
             {batchGenerationResult?.partial&&<Notice kind="warning">{batchGenerationResult.failures?.map(item=>`${item.title}: ${item.error}`).join(' · ')}</Notice>}
@@ -434,13 +491,13 @@ function ImportPage({subjects=[],plans=[],onImported,onBatchGenerated,notify,def
         <div className="panel form-panel single-import-panel">
           <div className="panel-heading"><div><h3>Import satu RPT</h3><p>Untuk memproses satu fail secara berasingan.</p></div></div>
           <div className="form-grid">
-            <label className="field"><span>Tahun sumber</span><input type="number" min="2000" max="2100" value={sourceYear} onChange={e=>setSourceYear(e.target.value)}/></label>
-            <label className="field"><span>Tahun sasaran</span><input type="number" min="2000" max="2100" value={targetYear} onChange={e=>{setTargetYear(e.target.value);setPreview(null);}}/></label>
-            <label className="field"><span>Tingkatan</span><select value={level} onChange={e=>{setLevel(e.target.value);setPreview(null);}}><option value="all">Auto — Tingkatan 1–5</option>{[1,2,3,4,5].map(n=><option key={n} value={n}>Tingkatan {n}</option>)}</select></label>
-            <label className="field"><span>Mata pelajaran</span><select value={subject} onChange={e=>{setSubject(e.target.value);setPreview(null);}}><option value="">Pilih subjek</option>{subjects.map(name=><option key={name} value={name}>{name}</option>)}</select></label>
+            <label className="field"><span>Tahun sumber</span><input type="number" min="2000" max="2100" value={sourceYear} onChange={e=>{setSourceYear(e.target.value);setPreview(null);setSinglePreparedGroups([]);}}/></label>
+            <label className="field"><span>Tahun sasaran</span><input type="number" min="2000" max="2100" value={targetYear} onChange={e=>{setTargetYear(e.target.value);setPreview(null);setSinglePreparedGroups([]);}}/></label>
+            <label className="field"><span>Tingkatan</span><select value={level} onChange={e=>{setLevel(e.target.value);setPreview(null);setSinglePreparedGroups([]);}}><option value="all">Auto — Tingkatan 1–5</option>{[1,2,3,4,5].map(n=><option key={n} value={n}>Tingkatan {n}</option>)}</select></label>
+            <label className="field"><span>Mata pelajaran</span><select value={subject} onChange={e=>{setSubject(e.target.value);setPreview(null);setSinglePreparedGroups([]);}}><option value="">Pilih subjek</option>{subjects.map(name=><option key={name} value={name}>{name}</option>)}</select></label>
           </div>
-          <label className="file-picker"><input type="file" accept=".doc,.docx,.xls,.xlsx,.csv,.pdf" onChange={e=>{setFile(e.target.files?.[0]||null);setPreview(null);}}/><Upload size={24}/><strong>{file?.name||'Pilih fail RPT'}</strong><span>DOC · DOCX · XLS · XLSX · CSV · PDF · Maks. 40 MB</span></label>
-          <div className="button-row"><button className="button primary" type="button" onClick={readPreview} disabled={loading||!file||!subject}>{loading?<LoaderCircle className="spin" size={15}/>:<Search size={15}/>} Baca & pratonton</button>{preview&&<button className="button secondary" type="button" onClick={()=>setPreview(null)}>Batal</button>}</div>
+          <label className="file-picker"><input type="file" accept=".doc,.docx,.xls,.xlsx,.csv,.pdf" onChange={e=>{setFile(e.target.files?.[0]||null);setPreview(null);setSinglePreparedGroups([]);}}/><Upload size={24}/><strong>{file?.name||'Pilih fail RPT'}</strong><span>DOC · DOCX · XLS · XLSX · CSV · PDF · Maks. 40 MB</span></label>
+          <div className="button-row"><button className="button primary" type="button" onClick={readPreview} disabled={loading||!file||!subject}>{loading?<LoaderCircle className="spin" size={15}/>:<Search size={15}/>} Baca & pratonton</button>{preview&&<button className="button secondary" type="button" onClick={()=>{setPreview(null);setSinglePreparedGroups([]);}}>Batal</button>}</div>
           {progress&&<Notice kind={preview?'success':'info'} className="progress-notice">{progress}</Notice>}
         </div>
 
@@ -479,80 +536,16 @@ function ImportPage({subjects=[],plans=[],onImported,onBatchGenerated,notify,def
 }
 
 function buildEditorColumns(sourceSchema = [], records = [], subject = '', sourceMeta = {}) {
-  const rawSource = Array.isArray(sourceMeta.sourceSchema) && sourceMeta.sourceSchema.length
+  // Always rebuild the editor schema from the original source schema.
+  // The former UI path only recognised a small subset of subjects and
+  // forced every other subject through a generic activity/EMK layout.
+  // D1 now returns sourceSchema with each source, so every subject can retain
+  // its own original column names, ordering, extra fields and curriculum profile.
+  const rawSource = Array.isArray(sourceMeta?.sourceSchema) && sourceMeta.sourceSchema.length
     ? sourceMeta.sourceSchema
     : (Array.isArray(sourceSchema) ? sourceSchema : []);
-  let source = Array.isArray(sourceSchema)
-    ? sourceSchema.filter(column => column && column.key).map(column => ({ ...column }))
-    : [];
   const rows = Array.isArray(records) ? records : [];
-  const rawLabels = new Set(rawSource.map(column => String(column.label || '').toUpperCase().replace(/\s+/g,' ').trim()));
-  const sourceFramework = String(sourceMeta.sourceFramework || sourceMeta.curriculum?.sourceFramework || rows.find(record=>record?.sourceFramework)?.sourceFramework || '').toUpperCase();
-  const isKP2027T1 = sourceFramework === 'KP2027' || rawSource.some(column => column.layoutProfile) || rows.some(record =>
-    String(record?.sourceFramework || '').toUpperCase() === 'KP2027' && Number(record?.level || 1) === 1
-  );
-  const isEnglishDskpT1 = /bahasa\s+inggeris|english/i.test(String(subject || '')) &&
-    ['THEME / TOPIC','CONTENT STANDARD','LEARNING STANDARD','OBJECTIVES','SUGGESTED ACTIVITIES','NOTES'].every(label => rawLabels.has(label)) &&
-    (sourceFramework === 'DSKP' || rows.some(record => String(record?.sourceFramework || '').toUpperCase() === 'DSKP' && Number(record?.level || 1) === 1));
-  if (isKP2027T1 || isEnglishDskpT1) return buildRPTOutputSchema(rawSource,rows,subject);
-  if (source.length && source.every(column => column.system)) return source;
-  const hasValue = key => rows.some(record => {
-    if (key === 'bbmEmkKbat') {
-      const combined=[record.bbmEmkKbat,record.emkKbat,record.bbm?`BBM: ${record.bbm}`:'',record.emk?`EMK: ${record.emk}`:'',record.kbat?`KBAT: ${record.kbat}`:''];
-      return combined.some(value=>String(value??'').trim()!=='');
-    }
-    const value = key.startsWith('extra_') ? record.extraFields?.[key] : record[key];
-    return String(value ?? '').trim() !== '';
-  });
-
-  // Recover the subject-specific KP2027 fields if an older source was saved by
-  // v1.2.10 after Bidang/Subbidang/Kemahiran had been flattened into TAJUK.
-  for (const [key,label] of [['field','BIDANG'],['subField','SUBBIDANG'],['skill','KEMAHIRAN']]) {
-    if (!source.some(column => column.key === key) && hasValue(key)) {
-      const titleIndex = source.findIndex(column => column.key === 'title');
-      source.splice(titleIndex < 0 ? source.length : titleIndex,0,{key,label,kind:'textarea',recoveredFromLegacy:true});
-    }
-  }
-
-  // Source-specific fields appear only when the imported RPT actually has
-  // values. System columns remain stable; unused SK/TAJUK columns disappear.
-  source = source.filter(column => {
-    if (['week','dates','event','activity','notes','rawText'].includes(column.key)) return true;
-    return hasValue(column.key);
-  });
-
-  if (!source.length) {
-    source = rows.some(record => String(record.rawText || '').trim())
-      ? [{key:'rawText',label:'TEKS ASAL',kind:'textarea'}]
-      : [];
-  }
-
-  const find = key => source.find(column => column.key === key);
-  const sourceWeek = find('week');
-  const sourceDates = find('dates');
-  const combinedWeekLabel = String(sourceWeek?.label || '').trim().toUpperCase();
-  const weekLabel = /^WEEK\s*\/\s*DATES?$/.test(combinedWeekLabel) ? 'WEEK'
-    : /^MINGGU\s*\/\s*TARIKH$/.test(combinedWeekLabel) ? 'MINGGU'
-      : (sourceWeek?.label || 'MINGGU');
-  const dateLabel = /WEEK|DATE/.test(combinedWeekLabel) ? 'DATES' : 'TARIKH';
-  const prefix = [
-    sourceWeek ? {...sourceWeek,label:weekLabel,kind:'number'} : {key:'week',label:'MINGGU',kind:'number',system:true},
-    sourceDates || {key:'dates',label:sourceWeek ? dateLabel : 'TARIKH',kind:'text',system:true},
-    find('event') || {key:'event',label:'PERKARA',kind:'textarea',system:true}
-  ];
-  const consumed = new Set(['week','dates','event']);
-  const middle = source.filter(column => !consumed.has(column.key));
-
-  if (!middle.some(column => column.key === 'activity')) {
-    const insertIndex = middle.findIndex(column => ['emk','emkKbat','bbmEmkKbat','notes'].includes(column.key));
-    middle.splice(insertIndex < 0 ? middle.length : insertIndex,0,{key:'activity',label:'AKTIVITI',kind:'textarea',system:true});
-  }
-  if (!middle.some(column => ['emk','emkKbat','bbmEmkKbat'].includes(column.key))) {
-    const notesIndex = middle.findIndex(column => column.key === 'notes');
-    middle.splice(notesIndex < 0 ? middle.length : notesIndex,0,{key:'emk',label:'EMK',kind:'textarea',system:true});
-  }
-  if (!middle.some(column => column.key === 'notes')) middle.push({key:'notes',label:'CATATAN',kind:'textarea',system:true});
-  return [...prefix,...middle];
+  return buildRPTOutputSchema(rawSource, rows, subject);
 }
 
 function isBlankEditorContentRow(record, columns) {
@@ -695,15 +688,25 @@ function RPTViewPage({planId,onBack,onEditSource,notify}) {
     let active=true;
     if(!planId){setData(null);setLoadError('Tiada ID RPT dipilih.');return undefined;}
     setLoading(true);setLoadError('');setData(null);
-    api(`/plans/${planId}/preview`).then(result=>{if(active)setData(result);}).catch(error=>{if(active)setLoadError(error.message||'Paparan RPT gagal disediakan.');}).finally(()=>{if(active)setLoading(false);});
+    requestBrowserRPTPreview(planId).then(result=>{if(active)setData(result);}).catch(error=>{
+      if(!active)return;
+      setLoadError(error.status===429
+        ? 'Sistem sedang sibuk menyediakan pratonton RPT. Tunggu sebentar dan tekan Cuba semula.'
+        : (error.message||'Paparan RPT gagal disediakan.'));
+    }).finally(()=>{if(active)setLoading(false);});
     return ()=>{active=false;};
   },[planId,retryTick]);
   const exportFile=async kind=>{
     if(!data?.plan)return;
     setBusy(true);
     try{
-      const response=await api(`/plans/${planId}/export/${kind}`,kind==='xlsx'?{method:'POST'}:{});
-      const blob=await response.blob();
+      const blob=kind==='xlsx'&&data.xlsxBuffer
+        ? new Blob([data.xlsxBuffer],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})
+        : await (await api(`/plans/${planId}/export/${kind}`,kind==='xlsx'
+          ? {method:'POST'}
+          : kind==='docx'
+            ? {method:'POST',body:jsonBody({preview:data.preview})}
+            : {})).blob();
       const extension=kind==='epbd-csv'?'csv':kind;
       const prefix=kind==='epbd-csv'?'ePBD':'RPT';
       downloadBlob(blob,`${prefix}_${String(data.plan.subject).replace(/[^a-z0-9]+/gi,'_')}_T${data.plan.level}_${data.plan.targetYear}.${extension}`);

@@ -8,7 +8,9 @@ import { normalizeExcelNamespaceXml } from './ooxml-tags.js';
  * worksheet names remain intact.
  */
 export async function normalizeExcelJSWorkbookBuffer(input) {
-  const source = Buffer.isBuffer(input) ? input : Buffer.from(input);
+  const source = input instanceof Uint8Array
+    ? input
+    : new Uint8Array(input instanceof ArrayBuffer ? input : input.buffer,input.byteOffset||0,input.byteLength);
   const zip = await JSZip.loadAsync(source);
   let changed = false;
 
@@ -24,7 +26,7 @@ export async function normalizeExcelJSWorkbookBuffer(input) {
 
   if (!changed) return source;
   return zip.generateAsync({
-    type: 'nodebuffer',
+    type: 'uint8array',
     compression: 'DEFLATE',
     compressionOptions: { level: 6 }
   });

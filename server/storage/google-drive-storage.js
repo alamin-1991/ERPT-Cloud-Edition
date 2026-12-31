@@ -7,9 +7,13 @@ export class GoogleDriveStorage {
   constructor(url, secret) { this.url=String(url||''); this.secret=String(secret||''); }
   async call(action,payload={}) {
     if (!this.url || !this.secret) throw new Error('GAS_BRIDGE_URL dan GAS_BRIDGE_SECRET mesti ditetapkan sebagai Worker variables/secrets.');
+    const startedAt=Date.now();
+    console.log('[ERPT_GDRIVE] request.start', { action });
     const response=await fetch(this.url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,secret:this.secret,payload})});
+    console.log('[ERPT_GDRIVE] response.received', { action, status:response.status, elapsedMs:Date.now()-startedAt });
     if (!response.ok) throw new Error(`Google Drive Bridge HTTP ${response.status}.`);
     const result=await response.json();
+    console.log('[ERPT_GDRIVE] response.parsed', { action, ok:Boolean(result?.ok), elapsedMs:Date.now()-startedAt });
     if (!result?.ok) throw new Error(result?.error || 'Google Drive Bridge gagal.');
     return result.data;
   }
@@ -22,7 +26,9 @@ export class GoogleDriveStorage {
     if (!fileId) throw new Error('Google Drive file ID tiada.');
     const result=await this.call('driveGet',{fileId});
     if (!result || typeof result.base64 !== 'string') throw new Error('Kandungan fail Google Drive tidak tersedia.');
-    return {...result,buffer:Buffer.from(result.base64,'base64')};
+    const buffer=Buffer.from(result.base64,'base64');
+    console.log('[ERPT_GDRIVE] file.decoded', { bytes:buffer.length });
+    return {...result,buffer};
   }
   async delete(fileId) {
     if (!fileId) return false;

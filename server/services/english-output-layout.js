@@ -36,12 +36,12 @@ function isUnnumberedCalendarBreak(record) {
 }
 
 /**
- * Builds physical output blocks for Bahasa Inggeris without touching Excel
- * merged cells. One teaching record (one skill) becomes one output row.
+ * Builds physical output blocks for subject-specific RPT output without touching Excel
+ * merged cells. One teaching/source record becomes one output row.
  * Numbered full-week closures stay on their target week. Unnumbered term and
  * end-of-school-year breaks become their own dated rows between academic weeks.
  */
-export function buildEnglishWeekBlocks(records = [], calendar = null) {
+export function buildEnglishWeekBlocks(records = [], calendar = null, outputSchema = []) {
   const grouped = new Map();
   const breakRecords = [];
   for (const [index, record] of (Array.isArray(records) ? records : []).entries()) {
@@ -61,8 +61,32 @@ export function buildEnglishWeekBlocks(records = [], calendar = null) {
     const ordered = [...weekRecords].sort((a,b) =>
       (Number(a.rowIndex) || a.__sourceOrder) - (Number(b.rowIndex) || b.__sourceOrder)
     );
-    const hasLessonContent = record => ['title','subTitle','skill','field','subField','project','sk','sp','objective','activity']
-      .some(key => clean(record?.[key]));
+    // The helper is now shared by every non-legacy-PJPK subject. Use the
+    // resolved source schema so records whose instructional content is stored
+    // in subject-specific fields (domain, learningContent, competency, BBM,
+    // EMK, KBAT, extra_* columns, etc.) are not mistaken for empty/event rows.
+    const contentColumns = (Array.isArray(outputSchema) ? outputSchema : []).filter(column =>
+      column?.key && !['week','dates','event','notes','rawText'].includes(String(column.key))
+    );
+    const fallbackContentKeys = [
+      'title','subTitle','skill','field','subField','project','learningContent',
+      'sk','sp','objective','activity','competency','domain','bbm','bbmEmkKbat',
+      'emkBbm','emkKbat','emk','kbat','theme','topic','tajuk','standardKandungan',
+      'standardPembelajaran'
+    ];
+    const hasLessonContent = record => {
+      const schemaHasContent = contentColumns.some(column => {
+        const key = String(column.key);
+        const value = column.extra || key.startsWith('extra_')
+          ? record?.extraFields?.[key]
+          : record?.[key];
+        return Boolean(clean(value));
+      });
+      // Keep a safe fallback for older records whose source schema predates
+      // the field mapping or whose values were recovered into legacy keys.
+      return schemaHasContent || fallbackContentKeys.some(key => clean(record?.[key])) ||
+        Object.values(record?.extraFields || {}).some(value => Boolean(clean(value)));
+    };
     const sourceEventOnly = record => !record.targetCalendarEvent && clean(record.event) && !hasLessonContent(record);
     const lessons = ordered.filter(record => !record.targetCalendarEvent && !sourceEventOnly(record));
     const events = ordered.filter(record => record.targetCalendarEvent || clean(record.event));

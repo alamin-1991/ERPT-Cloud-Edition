@@ -8,11 +8,9 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { config } from './config.js';
 import { APP_VERSION } from '../shared/app-version.js';
-import ExcelJS from 'exceljs';
 import JSZip from 'jszip';
 import { LocalStore } from './storage/local-store.js';
 import { GasBridgeStore } from './storage/gas-store.js';
-import { parseRPTFile } from './services/file-parser.js';
 import { parseCalendarWorkbook } from './services/calendar-parser.js';
 import { normalizeSourceMeta, normalizeImportedRecords } from './services/source-normalizer.js';
 import { filterTemplateSourceSchema } from './services/template-record.js';
@@ -21,18 +19,17 @@ import { buildGeneratedRecords } from './services/scheduler.js';
 import { shouldRemovePreviousYearSourceHolidays, inferSourceYearFromRecords } from './services/source-holiday-policy.js';
 import { buildBatchPlanDrafts } from './services/batch-generation.js';
 import { requireBatchUploadedFile } from './services/batch-upload-file.js';
-import { exportRPTTemplate, previewRPTTemplate } from './services/template-exporter.js';
 import { createRPTDocxBuffer } from './services/docx-exporter.js';
 import { recordsToCsv, recordsToEpbdCsv } from './services/rpt-output-schema.js';
 import { ensureTargetCalendarEventRecords } from './services/target-calendar-events.js';
 import { inferMergedWeekSequences, distributeMergedWeekStandards, removeLegacyHolidayRecords } from './services/week-distributor.js';
-import { normalizeExcelJSWorkbookBuffer } from './services/ooxml-workbook.js';
 import { normalizeSubjectList } from './services/subject-catalog.js';
 import { createAuthSessionToken, readCookie, verifyAuthSessionToken } from './services/admin-session.js';
 import { AuthAccountStore } from './services/auth-accounts.js';
 import { D1Store } from './storage/d1-store.js';
 import { D1AuthAccountStore } from './services/d1-auth-accounts.js';
 import { GoogleDriveStorage } from './storage/google-drive-storage.js';
+import { contentHash, getCachedPreview, getCachedTemplate, invalidateCachedTemplate, runSerializedPreview, setCachedPreview } from './services/rpt-preview-cache.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const cloudEnv = globalThis.__ERPT_CLOUDFLARE_ENV__ || null;
@@ -40,7 +37,7 @@ const isCloudflare = Boolean(cloudEnv);
 const app = express();
 const upload = multer({
   ...(isCloudflare ? { storage:multer.memoryStorage() } : { dest:config.uploadDir }),
-  limits: { fileSize: config.maxUploadMb * 1024 * 1024 },
+  limits: { fileSize: config.maxUploadMb * 1024 * 1024, fieldSize: 10 * 1024 * 1024, fields:12 },
   fileFilter: (_req, file, cb) => {
     const allowed = /\.(pdf|doc|docx|xlsx|xls|csv|zip)$/i.test(file.originalname);
     cb(allowed ? null : new Error('Format fail tidak disokong. Gunakan PDF, DOC, DOCX, XLS, XLSX, CSV atau ZIP PJPK Tingkatan 1–5.'), allowed);
@@ -62,7 +59,7 @@ if (isCloudflare) {
 }
 const driveStorage = isCloudflare ? new GoogleDriveStorage(cloudEnv.GAS_BRIDGE_URL, cloudEnv.GAS_BRIDGE_SECRET) : null;
 const authAccounts = isCloudflare
-  ? await new D1AuthAccountStore(cloudEnv.DB, { bootstrapId:config.bootstrapAdminId, bootstrapPassword:config.adminPassword }).init()
+  ? await new D1AuthAccountStore(cloudEnv.DB, { bootstrapId: cloudEnv.BOOTSTRAP_ADMIN_ID || config.bootstrapAdminId, bootstrapPassword: cloudEnv.BOOTSTRAP_ADMIN_PASSWORD }).init()
   : await new AuthAccountStore(
       path.join(config.rootDir, 'server', 'data', 'auth-accounts.json'),
       { bootstrapId:process.env.BOOTSTRAP_ADMIN_ID || 'admin', bootstrapPassword:config.adminPassword || 'admin123' }
@@ -114,6 +111,14 @@ app.use('/api', (req,res,next) => {
 
 function asyncRoute(fn) { return (req,res,next) => Promise.resolve(fn(req,res,next)).catch(next); }
 
+// Load the Node.js parser only for local development. Cloudflare uses the
+// browser Web Worker parser and must not execute the CPU-heavy Node parser.
+async function parseRPTFileForRuntime(...args) {
+  if (isCloudflare) throw new Error('Parser Cloud Edition mesti dijalankan dalam pelayar. Muat semula halaman dengan Ctrl+F5.');
+  const { parseRPTFile } = await import('./services/file-parser.js');
+  return parseRPTFile(...args);
+}
+
 async function uploadedFileBuffer(file) {
   if (!file) throw new Error('Fail muat naik tiada.');
   if (file.buffer) return Buffer.from(file.buffer);
@@ -159,11 +164,22 @@ async function getTemplateFilePath(settings = {}) {
   if (!isCloudflare) return config.templateFile;
   const fileId=String(settings.templateDriveFileId || cloudEnv.DEFAULT_TEMPLATE_DRIVE_FILE_ID || '');
   if (!fileId) throw new Error('Template sekolah belum dimuat naik ke Google Drive. Admin perlu muat naik template Excel melalui menu Template Sekolah.');
-  const file=await driveStorage.get(fileId);
-  const folder=path.dirname(config.templateFile);
-  await ensureCloudTempDirectory(folder);
-  await fs.writeFile(config.templateFile,file.buffer);
-  return config.templateFile;
+  const cached=await getCachedTemplate(fileId,async()=>{
+    console.log('[ERPT_PREVIEW] template.driveGet:start');
+    const file=await driveStorage.get(fileId);
+    console.log('[ERPT_PREVIEW] template.driveGet:done', { bytes:Number(file?.buffer?.length || 0) });
+    const folder=path.dirname(config.templateFile);
+    await ensureCloudTempDirectory(folder);
+    const hash=contentHash(file.buffer);
+    const templatePath=path.join(folder,`template-${hash}.xlsx`);
+    console.log('[ERPT_PREVIEW] template.write:start');
+    try { await fs.access(templatePath); }
+    catch { await fs.writeFile(templatePath,file.buffer); }
+    console.log('[ERPT_PREVIEW] template.write:done');
+    return { path:templatePath, hash, bytes:file.buffer.length };
+  });
+  console.log('[ERPT_PREVIEW] template.cache:hit', { hash:cached.hash.slice(0,12), bytes:cached.bytes });
+  return cached.path;
 }
 
 const AUTH_COOKIE_NAME = 'erpt_session';
@@ -285,7 +301,7 @@ function sourceWorkspaceMeta(source) {
     subject:source.subject, sourceYear:source.sourceYear, targetYear:source.targetYear,
     role:source.role, processMode:source.processMode, recordCount:source.recordCount,
     status:source.status, warnings:source.warnings, createdAt:source.createdAt,
-    columnSchema:source.columnSchema, sheetSummaries:source.sheetSummaries,
+    sourceSchema:source.sourceSchema, columnSchema:source.columnSchema, sheetSummaries:source.sheetSummaries,
     sourceFramework:source.sourceFramework, targetFramework:source.targetFramework,
     curriculumStatus:source.curriculumStatus,
     fileAvailable:Boolean((source.originalStorage==='google-drive' && source.driveFileId) || source.storedFilePath)
@@ -420,6 +436,10 @@ app.post('/api/templates/upload', requireAdmin, upload.single('file'), asyncRout
   if(!req.file) return res.status(400).json({error:'Pilih template Excel (.xlsx) dahulu.'});
   try {
     const buffer=await uploadedFileBuffer(req.file);
+    const [{default:ExcelJS},{normalizeExcelJSWorkbookBuffer}]=await Promise.all([
+      import('exceljs'),
+      import('./services/ooxml-workbook.js')
+    ]);
     const workbook=new ExcelJS.Workbook();
     await workbook.xlsx.load(await normalizeExcelJSWorkbookBuffer(buffer));
     const names=new Set(workbook.worksheets.map(sheet=>sheet.name.toUpperCase().replace(/\s+/g,' ').trim()));
@@ -431,6 +451,8 @@ app.post('/api/templates/upload', requireAdmin, upload.single('file'), asyncRout
       const previous=(await store.snapshot()).settings?.templateDriveFileId;
       const saved=await driveStorage.upload({fileName:req.file.originalname,mimeType:req.file.mimetype || 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',buffer,folder:'templates'});
       await store.saveSettings({templateDriveFileId:saved.fileId,templateName:req.file.originalname});
+      invalidateCachedTemplate(previous);
+      invalidateCachedTemplate(saved.fileId);
       if (previous) await driveStorage.delete(previous).catch(()=>{});
       destinationPath=saved.fileId;
     } else {
@@ -615,7 +637,7 @@ async function parseBatchEntries(items) {
   for (const item of items) {
     try {
       const buffer = await uploadedFileBuffer(item.file);
-      const parsed = await parseRPTFile(buffer,item.file.originalname,{...item.meta,sourceId:'BATCH_PREVIEW'});
+      const parsed = await parseRPTFileForRuntime(buffer,item.file.originalname,{...item.meta,sourceId:'BATCH_PREVIEW'});
       const preparedGroups = parsed.groups.map(group=>prepareImportedGroup(group,item.meta.subject,item.meta));
       entries.push({
         // Keep Multer's temporary file descriptor until persistBatchEntries has
@@ -739,6 +761,7 @@ async function persistBatchEntries(entries, rollback) {
 app.post('/api/sources/batch-preview', upload.array('files',30), asyncRoute(async (req,res)=>{
   const files = req.files || [];
   try {
+    if (isCloudflare) return res.status(409).json({ error:'Versi Cloud Edition membaca fail RPT dalam pelayar. Muat semula halaman dengan Ctrl+F5.' });
     const items = batchItemsFromRequest(req).map((item,index)=>({...item,fileIndex:index+1}));
     const entries = await parseBatchEntries(items);
     const results = entries.map(batchEntryPreview);
@@ -763,6 +786,7 @@ app.post('/api/sources/batch-upload', upload.array('files',30), asyncRoute(async
   const files = req.files || [];
   const rollback = { savedPaths:[], savedObjectKeys:[], savedSourceIds:[] };
   try {
+    if (isCloudflare) return res.status(409).json({ error:'Versi Cloud Edition membaca fail RPT dalam pelayar. Muat semula halaman dengan Ctrl+F5.' });
     const items = batchItemsFromRequest(req).map((item,index)=>({...item,fileIndex:index+1}));
     const entries = await parseBatchEntries(items);
     const failed = entries.filter(entry=>entry.error);
@@ -802,9 +826,10 @@ app.post('/api/sources/batch-upload', upload.array('files',30), asyncRoute(async
 app.post('/api/sources/preview', upload.single('file'), asyncRoute(async (req,res)=>{
   if(!req.file) return res.status(400).json({error:'Pilih fail RPT dahulu.'});
   try {
+    if (isCloudflare) return res.status(409).json({ error:'Versi Cloud Edition membaca fail RPT dalam pelayar. Muat semula halaman dengan Ctrl+F5.' });
     const meta=importMetaFromRequest(req.body||{});
     const buffer=await uploadedFileBuffer(req.file);
-    const parsed=await parseRPTFile(buffer,req.file.originalname,{...meta,sourceId:'PREVIEW'});
+    const parsed=await parseRPTFileForRuntime(buffer,req.file.originalname,{...meta,sourceId:'PREVIEW'});
     const preparedGroups=parsed.groups.map(group=>prepareImportedGroup(group,meta.subject,meta));
     const groups=preparedGroups.map(group=>({
       level:group.level,
@@ -826,9 +851,10 @@ app.post('/api/sources/upload', upload.single('file'), asyncRoute(async (req,res
   const savedObjectKeys=[];
   const savedSourceIds=[];
   try {
+    if (isCloudflare) return res.status(409).json({ error:'Versi Cloud Edition membaca fail RPT dalam pelayar. Muat semula halaman dengan Ctrl+F5.' });
     const meta=importMetaFromRequest(req.body||{});
     const buffer=await uploadedFileBuffer(req.file);
-    const parsed=await parseRPTFile(buffer,req.file.originalname,{...meta,sourceId:'IMPORT'});
+    const parsed=await parseRPTFileForRuntime(buffer,req.file.originalname,{...meta,sourceId:'IMPORT'});
     const preparedGroups=parsed.groups.map(group=>prepareImportedGroup(group,meta.subject,meta));
     const savedSources=[];
     for(const group of preparedGroups) {
@@ -866,6 +892,122 @@ app.post('/api/sources/upload', upload.single('file'), asyncRoute(async (req,res
     for(const key of savedObjectKeys) await removeStoredObjectReference(key).catch(()=>{});
     throw error;
   } finally { await cleanupUploadedFile(req.file); }
+}));
+
+// Upload a source whose heavy parsing has already completed in the browser Web Worker.
+// This route intentionally does not call parseRPTFile or prepareImportedGroup.
+app.post('/api/sources/upload-parsed', upload.single('file'), asyncRoute(async (req,res) => {
+  if (!req.file) return res.status(400).json({ error:'Fail RPT asal tiada.' });
+  const rollback = { savedPaths:[], savedObjectKeys:[], savedSourceIds:[] };
+  try {
+    let metaInput, groups, warnings;
+    try {
+      metaInput = JSON.parse(String(req.body?.meta || '{}'));
+      groups = JSON.parse(String(req.body?.groups || '[]'));
+      warnings = JSON.parse(String(req.body?.warnings || '[]'));
+    } catch {
+      return res.status(400).json({ error:'Data hasil parser pelayar tidak dapat dibaca. Sila pratonton semula fail.' });
+    }
+    const meta = importMetaFromRequest(metaInput);
+    if (!Array.isArray(groups) || !groups.length || groups.length > 5) {
+      return res.status(400).json({ error:'Kumpulan hasil parser tidak sah. Sila baca dan pratonton semula fail.' });
+    }
+    if (!Array.isArray(warnings)) warnings = [];
+    const parser = String(req.body?.parser || 'browser-parser').slice(0,80);
+    const buffer = await uploadedFileBuffer(req.file);
+    const savedSources = [];
+    let totalRecords = 0;
+
+    for (const group of groups) {
+      const groupLevel = Number(group?.level);
+      if (!Number.isInteger(groupLevel) || groupLevel < 1 || groupLevel > 5 || !Array.isArray(group.records) || !group.records.length) {
+        throw new Error('Kumpulan RPT mempunyai Tingkatan atau rekod yang tidak sah. Import dibatalkan.');
+      }
+      if (group.records.length > 5000) throw new Error('Satu kumpulan RPT melebihi had 5,000 rekod.');
+      totalRecords += group.records.length;
+      const sourceId = crypto.randomUUID();
+      const effectiveSourceYear = Number(group.sourceYear || meta.sourceYear);
+      const records = group.records.map((record,index) => ({
+        ...record,
+        id:crypto.randomUUID(),
+        sourceId,
+        level:groupLevel,
+        subject:meta.subject,
+        sourceYear:effectiveSourceYear,
+        targetYear:meta.targetYear,
+        processMode:meta.processMode,
+        sourceRole:meta.processMode,
+        rowIndex:record.rowIndex || index + 1
+      }));
+      const source = {
+        id:sourceId,
+        fileName:req.file.originalname,
+        mimeType:req.file.mimetype || 'application/octet-stream',
+        level:groupLevel,
+        subject:meta.subject,
+        role:meta.processMode,
+        processMode:meta.processMode,
+        sourceYear:effectiveSourceYear,
+        targetYear:meta.targetYear,
+        parser,
+        sourceFramework:group.curriculum?.sourceFramework || records[0]?.sourceFramework || null,
+        targetFramework:group.curriculum?.targetFramework || records[0]?.targetFramework || null,
+        curriculumStatus:group.curriculum?.status || records[0]?.curriculumStatus || null,
+        sheetSummaries:group.sheetSummaries || [],
+        sourceSchema:group.sourceSchema || group.columnSchema || [],
+        columnSchema:group.columnSchema || [],
+        statistics:group.statistics || {},
+        warnings:group.warnings || [],
+        recordCount:records.length,
+        droppedStartDateRows:0,
+        status:'IMPORTED_NEEDS_REVIEW',
+        createdAt:new Date().toISOString()
+      };
+
+      if (config.storageDriver === 'gas') {
+        if (buffer.length > 10 * 1024 * 1024) throw new Error('Fail melebihi had 10 MB untuk Google Drive melalui Apps Script Bridge.');
+        const driveFile = await store.uploadOriginalFile({
+          fileName:req.file.originalname,
+          mimeType:req.file.mimetype || 'application/octet-stream',
+          base64:buffer.toString('base64')
+        });
+        source.originalStorage='google-drive';
+        source.driveFileId=driveFile.fileId;
+        source.originalFileUrl=driveFile.fileUrl;
+        if (driveFile.fileId) rollback.savedObjectKeys.push(`drive:${driveFile.fileId}`);
+      } else {
+        const savedObject = await saveSourceObject({
+          sourceId,
+          fileName:req.file.originalname,
+          mimeType:req.file.mimetype || 'application/octet-stream',
+          buffer
+        });
+        if (savedObject.localPath) rollback.savedPaths.push(savedObject.localPath);
+        if (savedObject.storedFilePath && isCloudflare) rollback.savedObjectKeys.push(savedObject.storedFilePath);
+        Object.assign(source,savedObject);
+      }
+
+      await store.saveSource(source,records);
+      rollback.savedSourceIds.push(sourceId);
+      savedSources.push(source);
+    }
+
+    res.status(201).json({
+      ok:true,
+      sources:savedSources,
+      source:savedSources[0] || null,
+      statistics:aggregateGroupStatistics(groups),
+      warnings:[...new Set([...(warnings || []), ...groups.flatMap(group => group.warnings || [])])],
+      groups:savedSources.map(source => ({ level:source.level, recordCount:source.recordCount }))
+    });
+  } catch (error) {
+    for (const sourceId of rollback.savedSourceIds) await store.deleteSource(sourceId).catch(() => {});
+    for (const filePath of rollback.savedPaths) await fs.rm(filePath,{force:true}).catch(() => {});
+    for (const key of rollback.savedObjectKeys) await removeStoredObjectReference(key).catch(() => {});
+    throw error;
+  } finally {
+    await cleanupUploadedFile(req.file);
+  }
 }));
 
 app.delete('/api/sources/:id', requireAdmin, asyncRoute(async (req,res) => {
@@ -976,16 +1118,79 @@ app.get('/api/plans/:id', asyncRoute(async (req,res) => {
   if(!plan) return res.status(404).json({error:'RPT tidak ditemui.'});
   res.json({ok:true,plan,removedIncompleteRows:0});
 }));
-app.get('/api/plans/:id/preview', asyncRoute(async (req,res) => {
+// Browser preview inputs are scoped to the selected plan; credentials and the
+// rest of D1 are never serialized to the browser.
+app.get('/api/plans/:id/preview-data', asyncRoute(async (req,res) => {
   const plan=await store.getPlan(req.params.id);
   if(!plan) return res.status(404).json({error:'RPT tidak ditemui.'});
   const snapshot=await store.snapshot();
+  const settings=snapshot.settings||{};
   const calendar=await store.getCalendar(plan.targetYear);
   const sourceRecords=plan.sourceId ? await store.listRecords({sourceId:plan.sourceId}) : [];
-  await ensureCloudTempDirectory(config.exportDir);
+  res.json({
+    ok:true,
+    plan,
+    settings:{schoolName:settings.schoolName||'',schoolGroup:settings.schoolGroup||'',teacherName:settings.teacherName||'',className:settings.className||'',targetYear:settings.targetYear||plan.targetYear},
+    calendar,
+    sourceRecords
+  });
+}));
+app.get('/api/templates/active/binary', asyncRoute(async (req,res) => {
+  const startedAt=Date.now();
+  const snapshot=await store.snapshot();
   const templateFile=await getTemplateFilePath(snapshot.settings||{});
-  const preview=await previewRPTTemplate({templateFile,exportDir:config.exportDir,plan,settings:snapshot.settings||{},calendar,sourceRecords});
-  res.json({ok:true,plan:{id:plan.id,title:plan.title,level:plan.level,subject:plan.subject,targetYear:plan.targetYear,sourceYear:plan.sourceYear,processMode:plan.processMode,sourceId:plan.sourceId,recordCount:plan.recordCount||plan.records?.length||0,status:plan.status},preview});
+  const buffer=await fs.readFile(templateFile);
+  const hash=contentHash(buffer);
+  console.log('[ERPT_PREVIEW] template.binary:ready',{bytes:buffer.length,hash:hash.slice(0,12),elapsedMs:Date.now()-startedAt});
+  res.setHeader('Content-Type','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  res.setHeader('Content-Length',String(buffer.length));
+  res.setHeader('X-Template-Hash',hash);
+  res.setHeader('Cache-Control','private, no-store');
+  res.send(buffer);
+}));
+app.get('/api/plans/:id/preview', asyncRoute(async (req,res) => {
+  if(isCloudflare) return res.status(409).json({error:'Preview RPT kini dijana dalam Browser Web Worker. Muat semula halaman sebelum mencuba semula.'});
+  const traceId=crypto.randomUUID().slice(0,8);
+  const startedAt=Date.now();
+  console.log(`[ERPT_PREVIEW ${traceId}] start`);
+  try {
+    const plan=await store.getPlan(req.params.id);
+    console.log(`[ERPT_PREVIEW ${traceId}] plan.loaded`, { found:Boolean(plan), records:Number(plan?.records?.length || 0), subject:plan?.subject || '' });
+    if(!plan) return res.status(404).json({error:'RPT tidak ditemui.'});
+    const snapshot=await store.snapshot();
+    console.log(`[ERPT_PREVIEW ${traceId}] snapshot.loaded`);
+    const calendar=await store.getCalendar(plan.targetYear);
+    console.log(`[ERPT_PREVIEW ${traceId}] calendar.loaded`, { weeks:Number(calendar?.weeks?.length || 0) });
+    const sourceRecords=plan.sourceId ? await store.listRecords({sourceId:plan.sourceId}) : [];
+    console.log(`[ERPT_PREVIEW ${traceId}] sourceRecords.loaded`, { count:sourceRecords.length });
+    await ensureCloudTempDirectory(config.exportDir);
+    console.log(`[ERPT_PREVIEW ${traceId}] exportDir.ready`);
+    const templateFile=await getTemplateFilePath(snapshot.settings||{});
+    console.log(`[ERPT_PREVIEW ${traceId}] template.ready`);
+    const templateHash=contentHash(await fs.readFile(templateFile));
+    const cacheKey=contentHash(JSON.stringify({templateHash,plan,settings:snapshot.settings||{},calendar,sourceRecords}));
+    const cached=getCachedPreview(cacheKey);
+    if(cached){
+      console.log(`[ERPT_PREVIEW ${traceId}] preview.cache:hit`, { rows:Number(cached.preview?.rows?.length||0), elapsedMs:Date.now()-startedAt });
+      return res.json(cached);
+    }
+    const result=await runSerializedPreview(cacheKey,async()=>{
+      const afterWait=getCachedPreview(cacheKey);
+      if(afterWait) return afterWait;
+      console.log(`[ERPT_PREVIEW ${traceId}] preview.queue:run`);
+      const {previewRPTTemplate}=await import('./services/template-exporter.js');
+      const preview=await previewRPTTemplate({templateFile,exportDir:config.exportDir,plan,settings:snapshot.settings||{},calendar,sourceRecords});
+      const response={ok:true,plan:{id:plan.id,title:plan.title,level:plan.level,subject:plan.subject,targetYear:plan.targetYear,sourceYear:plan.sourceYear,processMode:plan.processMode,sourceId:plan.sourceId,recordCount:plan.recordCount||plan.records?.length||0,status:plan.status},preview};
+      setCachedPreview(cacheKey,response);
+      return response;
+    });
+    console.log(`[ERPT_PREVIEW ${traceId}] preview.built`, { rows:Number(result.preview?.rows?.length || 0), elapsedMs:Date.now()-startedAt });
+    res.json(result);
+    console.log(`[ERPT_PREVIEW ${traceId}] response.sent`, { elapsedMs:Date.now()-startedAt });
+  } catch (error) {
+    console.error(`[ERPT_PREVIEW ${traceId}] failed`, error?.stack || error?.message || String(error));
+    throw error;
+  }
 }));
 app.patch('/api/plans/:planId/records/:recordId', asyncRoute(async (req,res) => {
   const allowed=['week','dates','targetDates','event','domain','field','subField','skill','title','subTitle','sk','sp','objective','activity','competency','activityHtml','activityDoc','bbmEmkKbat','notes','pjpkLesson'];
@@ -1019,6 +1224,7 @@ app.put('/api/plans/:planId/records/batch', asyncRoute(async (req,res) => {
 app.delete('/api/plans/:id', asyncRoute(async (req,res)=>{await store.deletePlan(req.params.id);res.json({ok:true});}));
 
 app.post('/api/plans/:id/export/xlsx', asyncRoute(async (req,res) => {
+  if(isCloudflare) return res.status(409).json({error:'Eksport Excel kini dibuat dalam Browser Web Worker. Buka semula RPT dan cuba eksport sekali lagi.'});
   const plan=await store.getPlan(req.params.id);
   if(!plan) return res.status(404).json({error:'RPT tidak ditemui.'});
   const snapshot=await store.snapshot();
@@ -1026,11 +1232,13 @@ app.post('/api/plans/:id/export/xlsx', asyncRoute(async (req,res) => {
   const sourceRecords=plan.sourceId ? await store.listRecords({sourceId:plan.sourceId}) : [];
   await ensureCloudTempDirectory(config.exportDir);
   const templateFile=await getTemplateFilePath(snapshot.settings||{});
+  const {exportRPTTemplate}=await import('./services/template-exporter.js');
   const result=await exportRPTTemplate({templateFile,exportDir:config.exportDir,plan,settings:snapshot.settings||{},calendar,sourceRecords});
   res.download(result.filePath,result.fileName,async err=>{if(!err) await fs.rm(result.filePath,{force:true}).catch(()=>{});});
 }));
 
 app.get('/api/plans/:id/export/docx', asyncRoute(async (req,res) => {
+  if(isCloudflare) return res.status(409).json({error:'Buka semula RPT dalam browser untuk menjana fail Word.'});
   const plan=await store.getPlan(req.params.id);
   if(!plan) return res.status(404).json({error:'RPT tidak ditemui.'});
   const snapshot=await store.snapshot();
@@ -1039,7 +1247,22 @@ app.get('/api/plans/:id/export/docx', asyncRoute(async (req,res) => {
   const settings=snapshot.settings||{};
   await ensureCloudTempDirectory(config.exportDir);
   const templateFile=await getTemplateFilePath(settings);
-  const preview=await previewRPTTemplate({templateFile,exportDir:config.exportDir,plan,settings,calendar,sourceRecords});
+  const {previewRPTTemplate}=await import('./services/template-exporter.js');
+  const preview=await previewRPTTemplate({templateFile,plan,settings,calendar,sourceRecords});
+  const buffer=await createRPTDocxBuffer({preview,plan,settings});
+  const fileName=`RPT_${safeFilePart(plan.subject)}_T${safeFilePart(plan.level)}_${plan.targetYear}.docx`;
+  res.setHeader('Content-Type','application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+  res.setHeader('Content-Disposition',`attachment; filename="${fileName}"`);
+  res.setHeader('Content-Length',String(buffer.length));
+  res.send(buffer);
+}));
+app.post('/api/plans/:id/export/docx', asyncRoute(async (req,res)=>{
+  const plan=await store.getPlan(req.params.id);
+  if(!plan) return res.status(404).json({error:'RPT tidak ditemui.'});
+  const preview=req.body?.preview;
+  if(!preview||!Array.isArray(preview.headers)||!Array.isArray(preview.rows)) return res.status(400).json({error:'Data preview untuk eksport Word tidak lengkap. Buka semula RPT dan cuba lagi.'});
+  const snapshot=await store.snapshot();
+  const settings=snapshot.settings||{};
   const buffer=await createRPTDocxBuffer({preview,plan,settings});
   const fileName=`RPT_${safeFilePart(plan.subject)}_T${safeFilePart(plan.level)}_${plan.targetYear}.docx`;
   res.setHeader('Content-Type','application/vnd.openxmlformats-officedocument.wordprocessingml.document');
@@ -1140,7 +1363,7 @@ if (!isCloudflare) {
 
 app.use((err,_req,res,_next)=>{
   console.error('[RPT API]',err);
-  const status=err instanceof multer.MulterError ? 400 : 500;
+  const status=err instanceof multer.MulterError ? 400 : Number(err?.statusCode || err?.status || 500);
   res.status(status).json({error:err.message || 'Ralat pelayan. Semak terminal Node.js.'});
 });
 

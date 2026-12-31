@@ -8,7 +8,7 @@ import { formatRPTTermBreakLabel } from '../server/services/standard-rpt-output.
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 test('standard DSKP PDF exporter calls the imported term-break label formatter', async () => {
-  const source = await readFile(path.join(root, 'server/services/template-exporter.js'), 'utf8');
+  const source = await readFile(path.join(root, 'server/services/template-exporter-core.js'), 'utf8');
 
   assert.match(
     source,
