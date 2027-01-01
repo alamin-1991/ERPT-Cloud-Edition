@@ -16,7 +16,7 @@ const RPT_BRIDGE = {
   DB_PROPERTY: 'RPT_BRIDGE_DATABASE_ID',
   SECRET_PROPERTY: 'RPT_BRIDGE_SECRET',
   DRIVE_FOLDER_PROPERTY: 'RPT_BRIDGE_SOURCE_FOLDER_ID',
-  VERSION: '1.2.5',
+  VERSION: '1.2.6',
   SHEETS: {
     CONFIG: ['KEY','VALUE'],
     CALENDAR: ['ID','YEAR','DATA_JSON'],
@@ -73,6 +73,7 @@ function rptBridgeCheck() {
 }
 
 function handleAction_(action, payload) {
+  if (action === 'driveMetadata') return driveMetadata_(payload);
   const ss = ensureDb_();
   switch (action) {
     case 'ping': return { version:RPT_BRIDGE.VERSION, database:ss.getName(), spreadsheetUrl:ss.getUrl(), user:Session.getEffectiveUser().getEmail() || '' };
@@ -255,7 +256,7 @@ function driveUpload_(payload) {
   const blob=Utilities.newBlob(Utilities.base64Decode(base64),mimeType,fileName);
   const file=folder.createFile(blob);
   // DriveApp.createFile creates a private file by default; never enable public sharing here.
-  return {fileId:file.getId(),fileName:file.getName(),mimeType:file.getMimeType(),fileUrl:file.getUrl(),folderId:folder.getId(),size:file.getSize()};
+  return {fileId:file.getId(),fileName:file.getName(),mimeType:file.getMimeType(),fileUrl:file.getUrl(),folderId:folder.getId(),...getDriveMetadata_(file)};
 }
 
 /** Return a Drive file only when its direct parent is a registered ERPT folder. */
@@ -276,6 +277,39 @@ function getAuthorizedErptDriveFile_(id) {
     if (allowedFolderIds.has(String(parents.next().getId()))) return file;
   }
   throw new Error('Fail tidak ditemui atau bukan dalam folder ERPT yang dibenarkan.');
+}
+
+/** Read lightweight Drive revision fields when the Advanced Drive v3 service is enabled. */
+function getDriveMetadata_(file) {
+  const fallback={
+    fileId:file.getId(),
+    revisionId:'',
+    md5Checksum:'',
+    modifiedTime:file.getLastUpdated().toISOString(),
+    size:Number(file.getSize())
+  };
+  try {
+    if (typeof Drive === 'undefined' || !Drive.Files || typeof Drive.Files.get !== 'function') return fallback;
+    const metadata=Drive.Files.get(file.getId(),{
+      fields:'id,headRevisionId,md5Checksum,modifiedTime,size'
+    });
+    return {
+      fileId:String(metadata.id || file.getId()),
+      revisionId:String(metadata.headRevisionId || ''),
+      md5Checksum:String(metadata.md5Checksum || ''),
+      modifiedTime:String(metadata.modifiedTime || fallback.modifiedTime),
+      size:Number.isFinite(Number(metadata.size))?Number(metadata.size):fallback.size
+    };
+  } catch (error) {
+    console.warn('Metadata lanjutan Google Drive tidak tersedia; hash kandungan akan digunakan.');
+    return fallback;
+  }
+}
+
+function driveMetadata_(payload) {
+  const id=String(payload.fileId || '');
+  if (!/^[A-Za-z0-9_-]{10,}$/.test(id)) throw new Error('Google Drive file ID tidak sah.');
+  return getDriveMetadata_(getAuthorizedErptDriveFile_(id));
 }
 
 /** Return private file bytes to the authenticated Cloudflare Worker bridge only. */

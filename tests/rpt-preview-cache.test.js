@@ -183,3 +183,21 @@ test('template invalidation during a pending load cannot restore or remove a new
   assert.equal(current.version, 'new');
   assert.equal((await getCachedTemplate(fileId, async () => ({ version:'unexpected' }))).version, 'new');
 });
+
+test('server template cache isolates revisions and invalidates every revision for an uploaded File ID',async()=>{
+  const fileId='template-file-revision-guard';
+  let oldLoads=0;
+  let newLoads=0;
+  const old=await getCachedTemplate(`${fileId}::revision-a`,async()=>{oldLoads++;return {version:'revision-a'};});
+  const current=await getCachedTemplate(`${fileId}::revision-b`,async()=>{newLoads++;return {version:'revision-b'};});
+  assert.equal(old.version,'revision-a');
+  assert.equal(current.version,'revision-b');
+  assert.equal(oldLoads,1);
+  assert.equal(newLoads,1);
+
+  invalidateCachedTemplate(fileId);
+  await getCachedTemplate(`${fileId}::revision-a`,async()=>{oldLoads++;return {version:'revision-a-reloaded'};});
+  await getCachedTemplate(`${fileId}::revision-b`,async()=>{newLoads++;return {version:'revision-b-reloaded'};});
+  assert.equal(oldLoads,2);
+  assert.equal(newLoads,2);
+});

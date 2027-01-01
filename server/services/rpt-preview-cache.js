@@ -23,6 +23,17 @@ export function contentHash(value) {
   return crypto.createHash('sha256').update(value).digest('hex');
 }
 
+export function createTemplateRevisionToken(fileId, metadata = {}) {
+  const revisionMetadata=[
+    String(fileId||''),
+    String(metadata.revisionId||''),
+    String(metadata.md5Checksum||''),
+    String(metadata.modifiedTime||''),
+    Number.isFinite(Number(metadata.size))?Number(metadata.size):null
+  ];
+  return `drive:${contentHash(JSON.stringify(revisionMetadata))}`;
+}
+
 export async function getCachedTemplate(fileId, load) {
   const key = String(fileId || 'local-template');
   const current = templateCache.get(key);
@@ -58,8 +69,14 @@ function trimTemplateCache() {
 }
 
 export function invalidateCachedTemplate(fileId) {
-  if (fileId) templateCache.delete(String(fileId));
-  else templateCache.clear();
+  if (!fileId) {
+    templateCache.clear();
+    return;
+  }
+  const id=String(fileId);
+  for (const key of templateCache.keys()) {
+    if (key===id || key.startsWith(`${id}::`)) templateCache.delete(key);
+  }
 }
 
 export function getCachedPreview(key) {

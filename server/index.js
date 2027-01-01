@@ -29,7 +29,7 @@ import { AuthAccountStore } from './services/auth-accounts.js';
 import { D1Store } from './storage/d1-store.js';
 import { D1AuthAccountStore } from './services/d1-auth-accounts.js';
 import { GoogleDriveStorage } from './storage/google-drive-storage.js';
-import { contentHash, getCachedPreview, getCachedTemplate, invalidateCachedTemplate, runSerializedPreview, setCachedPreview } from './services/rpt-preview-cache.js';
+import { contentHash, createTemplateRevisionToken, getCachedPreview, getCachedTemplate, invalidateCachedTemplate, runSerializedPreview, setCachedPreview } from './services/rpt-preview-cache.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const cloudEnv = globalThis.__ERPT_CLOUDFLARE_ENV__ || null;
@@ -163,76 +163,90 @@ async function removeStoredObjectReference(reference) {
 
 
 
-async function getTemplateFilePath(settings = {}) {
-  if (!isCloudflare) return config.templateFile;
-
-  const fileId = String(
-    settings.templateDriveFileId ||
-    cloudEnv.DEFAULT_TEMPLATE_DRIVE_FILE_ID ||
-    ''
-  );
-
-  if (!fileId) {
-    throw new Error(
-      'Template sekolah belum dimuat naik ke Google Drive. Admin perlu muat naik template Excel melalui menu Template Sekolah.'
-    );
+async function getTemplateDescriptor(settings = {}) {
+  if (!isCloudflare) {
+    const buffer=await fs.readFile(config.templateFile);
+    const hash=contentHash(buffer);
+    return {fileId:'local-template',version:`sha256:${hash}`,hash,buffer,metadata:null};
   }
 
-  const folder = path.dirname(config.templateFile);
-  await ensureCloudTempDirectory(folder);
+  const fileId=String(settings.templateDriveFileId||cloudEnv.DEFAULT_TEMPLATE_DRIVE_FILE_ID||'');
+  if (!fileId) {
+    throw new Error('Template sekolah belum dimuat naik ke Google Drive. Admin perlu muat naik template Excel melalui menu Template Sekolah.');
+  }
 
-  const loadTemplate = async () => {
-    console.log('[ERPT_PREVIEW] template.driveGet:start');
-
-    const file = await driveStorage.get(fileId);
-    const buffer = file.buffer;
-    const hash = contentHash(buffer);
-    const templatePath = path.join(folder, `template-${hash}.xlsx`);
-
-    console.log('[ERPT_PREVIEW] template.driveGet:done', {
-      bytes: buffer.length
-    });
-
-    console.log('[ERPT_PREVIEW] template.write:start');
-    await fs.writeFile(templatePath, buffer);
-    console.log('[ERPT_PREVIEW] template.write:done');
-
+  let metadata=null;
+  try {
+    metadata=await driveStorage.metadata(fileId);
+  } catch (error) {
+    console.warn('[ERPT_PREVIEW] template.metadata:unavailable; using content hash');
+  }
+  const hasRevision=Boolean(metadata && (metadata.md5Checksum||metadata.revisionId) && metadata.modifiedTime && Number.isFinite(metadata.size) && metadata.size>=0);
+  if (hasRevision) {
     return {
-      path: templatePath,
-      hash,
-      bytes: buffer.length,
-      buffer
+      fileId,
+      version:createTemplateRevisionToken(fileId,metadata),
+      metadata
     };
-  };
+  }
 
-  const cached = await getCachedTemplate(fileId, loadTemplate);
+  const file=await driveStorage.get(fileId);
+  const buffer=file.buffer;
+  const hash=contentHash(buffer);
+  return {fileId,version:`sha256:${hash}`,hash,buffer,metadata:null};
+}
 
+async function loadTemplateArtifact(descriptor) {
+  let buffer=descriptor.buffer;
+  if (!buffer) {
+    console.log('[ERPT_PREVIEW] template.driveGet:start');
+    const file=await driveStorage.get(descriptor.fileId);
+    buffer=file.buffer;
+    console.log('[ERPT_PREVIEW] template.driveGet:done',{bytes:buffer.length});
+    const metadata=descriptor.metadata;
+    if (metadata?.md5Checksum) {
+      const md5=crypto.createHash('md5').update(buffer).digest('hex');
+      if (md5.toLowerCase()!==String(metadata.md5Checksum).toLowerCase()) {
+        throw new Error('Kandungan template berubah semasa metadata dibaca. Cuba muat semula pratonton.');
+      }
+    } else if (metadata?.revisionId) {
+      const current=await driveStorage.metadata(descriptor.fileId);
+      if (current.revisionId!==metadata.revisionId || current.modifiedTime!==metadata.modifiedTime || current.size!==metadata.size) {
+        throw new Error('Revision template berubah semasa fail dimuat turun. Cuba muat semula pratonton.');
+      }
+    }
+  }
+
+  const hash=contentHash(buffer);
+  if (descriptor.hash && descriptor.hash!==hash) throw new Error('Hash kandungan template tidak sepadan.');
+  const folder=path.dirname(config.templateFile);
+  await ensureCloudTempDirectory(folder);
+  const templatePath=path.join(folder,`template-${hash}.xlsx`);
+  try {
+    await fs.access(templatePath);
+  } catch (error) {
+    if (error.code!=='ENOENT') throw error;
+    await fs.writeFile(templatePath,buffer);
+  }
+  return {path:templatePath,hash,bytes:buffer.length,buffer,version:descriptor.version,fileId:descriptor.fileId};
+}
+
+async function getTemplateArtifact(settings = {}) {
+  const descriptor=await getTemplateDescriptor(settings);
+  const cacheKey=`${descriptor.fileId}::${descriptor.version}`;
+  const cached=await getCachedTemplate(cacheKey,()=>loadTemplateArtifact(descriptor));
   try {
     await fs.access(cached.path);
   } catch (error) {
-    if (error.code !== 'ENOENT') throw error;
-
-    if (!cached.buffer) {
-      throw new Error(
-        'Cache template tiada kandungan buffer. Sila muat semula sistem.'
-      );
-    }
-
-    console.warn(
-      '[ERPT_PREVIEW] template.cache:rebuild-from-memory',
-      { fileId, bytes: cached.bytes }
-    );
-
-    await fs.writeFile(cached.path, cached.buffer);
+    if (error.code!=='ENOENT') throw error;
+    await fs.writeFile(cached.path,cached.buffer);
     await fs.access(cached.path);
   }
+  return cached;
+}
 
-  console.log('[ERPT_PREVIEW] template.cache:ready', {
-    hash: cached.hash.slice(0, 12),
-    bytes: cached.bytes
-  });
-
-  return cached.path;
+async function getTemplateFilePath(settings = {}) {
+  return (await getTemplateArtifact(settings)).path;
 }
 
 
@@ -1193,19 +1207,9 @@ app.get('/api/plans/:id/preview-data', asyncRoute(async (req,res) => {
   const snapshot=await store.snapshot();
   const settings=snapshot.settings||{};
   const calendar=await store.getCalendar(plan.targetYear);
-  const sourceRecords=plan.sourceId ? await store.listRecords({sourceId:plan.sourceId}) : [];  const templateReference = isCloudflare
-    ? String(
-        settings.templateDriveFileId ||
-        cloudEnv.DEFAULT_TEMPLATE_DRIVE_FILE_ID ||
-        'default-template'
-      )
-    : (() => {
-        return String(config.templateFile || 'local-template');
-      })();
-
-  const templateVersion = contentHash(
-    Buffer.from(`ERPT_TEMPLATE_V1:${templateReference}`)
-  ).slice(0, 24);
+  const sourceRecords=plan.sourceId ? await store.listRecords({sourceId:plan.sourceId}) : [];
+  const templateDescriptor=await getTemplateDescriptor(settings);
+  const templateVersion=templateDescriptor.version;
   res.json({
     ok:true,
     templateVersion,
@@ -1218,13 +1222,15 @@ app.get('/api/plans/:id/preview-data', asyncRoute(async (req,res) => {
 app.get('/api/templates/active/binary', asyncRoute(async (req,res) => {
   const startedAt=Date.now();
   const snapshot=await store.snapshot();
-  const templateFile=await getTemplateFilePath(snapshot.settings||{});
-  const buffer=await fs.readFile(templateFile);
+  const template=await getTemplateArtifact(snapshot.settings||{});
+  const buffer=await fs.readFile(template.path);
   const hash=contentHash(buffer);
+  if (hash!==template.hash) throw new Error('Hash template cache server tidak sepadan.');
   console.log('[ERPT_PREVIEW] template.binary:ready',{bytes:buffer.length,hash:hash.slice(0,12),elapsedMs:Date.now()-startedAt});
   res.setHeader('Content-Type','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   res.setHeader('Content-Length',String(buffer.length));
   res.setHeader('X-Template-Hash',hash);
+  res.setHeader('X-Template-Version',template.version);
   res.setHeader('Cache-Control','private, no-store');
   res.send(buffer);
 }));

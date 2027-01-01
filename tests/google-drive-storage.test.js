@@ -31,3 +31,23 @@ test('GoogleDriveStorage retrieves and decodes private file bytes', async t => {
   const file=await storage.get('drive-file-123456789');
   assert.equal(file.buffer.toString(),'pdf');
 });
+
+test('GoogleDriveStorage retrieves lightweight Drive revision metadata',async t=>{
+  const original=globalThis.fetch;
+  t.after(()=>{globalThis.fetch=original;});
+  let sent;
+  globalThis.fetch=async(_url,options)=>{
+    sent=JSON.parse(options.body);
+    return {ok:true,json:async()=>({ok:true,data:{fileId:sent.payload.fileId,revisionId:'rev-42',md5Checksum:'abc123',modifiedTime:'2027-01-02T00:00:00.000Z',size:64878}})};
+  };
+  const storage=new GoogleDriveStorage('https://script.google.com/macros/s/test/exec','secret');
+  assert.deepEqual(await storage.metadata('drive-file-123456789'),{
+    fileId:'drive-file-123456789',
+    revisionId:'rev-42',
+    md5Checksum:'abc123',
+    modifiedTime:'2027-01-02T00:00:00.000Z',
+    size:64878
+  });
+  assert.equal(sent.action,'driveMetadata');
+  assert.equal(sent.payload.fileId,'drive-file-123456789');
+});

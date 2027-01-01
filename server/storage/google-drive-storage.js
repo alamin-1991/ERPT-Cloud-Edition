@@ -30,6 +30,20 @@ export class GoogleDriveStorage {
     console.log('[ERPT_GDRIVE] file.decoded', { bytes:buffer.length });
     return {...result,buffer};
   }
+  async metadata(fileId) {
+    if (!fileId) throw new Error('Google Drive file ID tiada.');
+    const result=await this.call('driveMetadata',{fileId});
+    if (!result || String(result.fileId||'')!==String(fileId)) {
+      throw new Error('Metadata fail Google Drive tidak sepadan dengan fail diminta.');
+    }
+    return {
+      fileId:String(result.fileId),
+      revisionId:String(result.revisionId||''),
+      md5Checksum:String(result.md5Checksum||''),
+      modifiedTime:String(result.modifiedTime||''),
+      size:Number(result.size)
+    };
+  }
   async delete(fileId) {
     if (!fileId) return false;
     await this.call('driveDelete',{fileId});
