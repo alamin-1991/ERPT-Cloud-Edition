@@ -25,3 +25,6 @@ private-cloudflare-migration/
 google-drive-migration-map.private.json
 
 .vscode/
+
+# Local editor settings
+.vscode/
