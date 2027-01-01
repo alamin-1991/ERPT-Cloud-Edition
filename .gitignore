@@ -23,3 +23,5 @@ private-cloudflare-migration/
 # Private migration maps and exports
 *.private.json
 google-drive-migration-map.private.json
+
+.vscode/
