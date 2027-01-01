@@ -160,48 +160,113 @@ async function removeStoredObjectReference(reference) {
   if (isCloudflare && String(reference).startsWith('drive:')) return driveStorage.delete(String(reference).slice(6));
   return false;
 }
+
+
 async function getTemplateFilePath(settings = {}) {
   if (!isCloudflare) return config.templateFile;
-  const fileId=String(settings.templateDriveFileId || cloudEnv.DEFAULT_TEMPLATE_DRIVE_FILE_ID || '');
-  if (!fileId) throw new Error('Template sekolah belum dimuat naik ke Google Drive. Admin perlu muat naik template Excel melalui menu Template Sekolah.');
-  const cached=await getCachedTemplate(fileId,async()=>{
+
+  const fileId = String(
+    settings.templateDriveFileId ||
+    cloudEnv.DEFAULT_TEMPLATE_DRIVE_FILE_ID ||
+    ''
+  );
+
+  if (!fileId) {
+    throw new Error(
+      'Template sekolah belum dimuat naik ke Google Drive. Admin perlu muat naik template Excel melalui menu Template Sekolah.'
+    );
+  }
+
+  const folder = path.dirname(config.templateFile);
+  await ensureCloudTempDirectory(folder);
+
+  const loadTemplate = async () => {
     console.log('[ERPT_PREVIEW] template.driveGet:start');
-    const file=await driveStorage.get(fileId);
-    console.log('[ERPT_PREVIEW] template.driveGet:done', { bytes:Number(file?.buffer?.length || 0) });
-    const folder=path.dirname(config.templateFile);
-    await ensureCloudTempDirectory(folder);
-    const hash=contentHash(file.buffer);
-    const templatePath=path.join(folder,`template-${hash}.xlsx`);
+
+    const file = await driveStorage.get(fileId);
+    const buffer = file.buffer;
+    const hash = contentHash(buffer);
+    const templatePath = path.join(folder, `template-${hash}.xlsx`);
+
+    console.log('[ERPT_PREVIEW] template.driveGet:done', {
+      bytes: buffer.length
+    });
+
     console.log('[ERPT_PREVIEW] template.write:start');
-    try { await fs.access(templatePath); }
-    catch { await fs.writeFile(templatePath,file.buffer); }
+    await fs.writeFile(templatePath, buffer);
     console.log('[ERPT_PREVIEW] template.write:done');
-    return { path:templatePath, hash, bytes:file.buffer.length };
+
+    return {
+      path: templatePath,
+      hash,
+      bytes: buffer.length,
+      buffer
+    };
+  };
+
+  const cached = await getCachedTemplate(fileId, loadTemplate);
+
+  try {
+    await fs.access(cached.path);
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+
+    if (!cached.buffer) {
+      throw new Error(
+        'Cache template tiada kandungan buffer. Sila muat semula sistem.'
+      );
+    }
+
+    console.warn(
+      '[ERPT_PREVIEW] template.cache:rebuild-from-memory',
+      { fileId, bytes: cached.bytes }
+    );
+
+    await fs.writeFile(cached.path, cached.buffer);
+    await fs.access(cached.path);
+  }
+
+  console.log('[ERPT_PREVIEW] template.cache:ready', {
+    hash: cached.hash.slice(0, 12),
+    bytes: cached.bytes
   });
-  console.log('[ERPT_PREVIEW] template.cache:hit', { hash:cached.hash.slice(0,12), bytes:cached.bytes });
+
   return cached.path;
 }
 
 const AUTH_COOKIE_NAME = 'erpt_session';
 const authLoginAttempts = new Map();
+
 function authCookieOptions() {
   const maxAge = config.adminSessionHours * 60 * 60;
   return `Path=/api; Max-Age=${maxAge}; HttpOnly; SameSite=Strict${(isCloudflare || config.adminCookieSecure) ? '; Secure' : ''}`;
 }
+
 function clearAuthCookie(res) {
   res.setHeader('Set-Cookie', `${AUTH_COOKIE_NAME}=; Path=/api; Max-Age=0; HttpOnly; SameSite=Strict${(isCloudflare || config.adminCookieSecure) ? '; Secure' : ''}`);
 }
+
 async function getSessionUser(req) {
   const token = readCookie(req.headers.cookie || '', AUTH_COOKIE_NAME);
   const claims = verifyAuthSessionToken(token, { secret:AUTH_SESSION_SECRET });
   return await authAccounts.getSessionAccount(claims);
 }
-function requireAdmin(req,res,next) {
-  if (!req.auth) return res.status(401).json({ error:'Sesi tiada atau telah tamat. Log masuk semula.' });
-  if (req.auth.role !== 'admin') return res.status(403).json({ error:'Akses ini hanya dibenarkan kepada Admin.' });
+
+function requireAdmin(req, res, next) {
+  if (!req.auth) {
+    return res.status(401).json({
+      error:'Sesi tiada atau telah tamat. Log masuk semula.'
+    });
+  }
+
+  if (req.auth.role !== 'admin') {
+    return res.status(403).json({
+      error:'Akses ini hanya dibenarkan kepada Admin.'
+    });
+  }
+
   next();
 }
-
 async function authPublicPayload(user = null) {
   return {
     ok:true,

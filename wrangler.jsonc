@@ -1,21 +1,47 @@
 {
-  "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "erpt-cloud-edition",
-  "main": "cloudflare/index.js",
-  "compatibility_date": "2026-12-24",
-  "compatibility_flags": ["nodejs_compat"],
-  "workers_dev": true,
-  "assets": {
-    "directory": "./client/dist",
-    "binding": "ASSETS",
-    "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api/*"]
-  },
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "erpt-cloud-edition",
+	"main": "cloudflare/index.js",
+	"compatibility_date": "2026-12-24",
+	"compatibility_flags": [
+		"nodejs_compat"
+	],
+	"workers_dev": true,
+	"assets": {
+		"directory": "./client/dist",
+		"binding": "ASSETS",
+		"not_found_handling": "single-page-application",
+		"run_worker_first": [
+			"/api/*"
+		]
+	},
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "erpt-cloud-db",
+			"database_id": "2875307c-422c-42ad-beee-332c914caf42",
+			"migrations_dir": "cloudflare/migrations"
+		},
+	],
+	"vars": {
+		"BOOTSTRAP_ADMIN_ID": "admin",
+		"ADMIN_SESSION_HOURS": "8",
+		"MAX_UPLOAD_MB": "8",
+		"MAX_BATCH_MB": "16",
+		"GAS_BRIDGE_URL": "https://script.google.com/macros/s/AKfycbwk5UVqRIpZB9DNO9pDC3ly3XWhAnzSJmnNza_tsCUkE3yLN-54XXoT-8hyPibc9mdhwQ/exec",
+		"DEFAULT_TEMPLATE_NAME": "Template_RPT_Sekolah_2027_Takwim_Johor_v3_Bordered.xlsx"
+	},
+	"observability": {
+		"enabled": true
+	},
+  "env": {
+    "preview": {
+  "name": "erpt-cloud-edition-preview",
   "d1_databases": [
     {
       "binding": "DB",
-      "database_name": "erpt-cloud-db",
-      "database_id": "2875307c-422c-42ad-beee-332c914caf42",
+      "database_name": "erpt-cloud-db-staging",
+      "database_id": "bfa97560-491b-4ac7-b9fd-1d725da5b3de",
       "migrations_dir": "cloudflare/migrations"
     }
   ],
@@ -25,9 +51,9 @@
     "MAX_UPLOAD_MB": "8",
     "MAX_BATCH_MB": "16",
     "GAS_BRIDGE_URL": "https://script.google.com/macros/s/AKfycbwk5UVqRIpZB9DNO9pDC3ly3XWhAnzSJmnNza_tsCUkE3yLN-54XXoT-8hyPibc9mdhwQ/exec",
-    "DEFAULT_TEMPLATE_NAME": "Template_RPT_Sekolah_2027_Takwim_Johor_v3_Bordered.xlsx"
-  },
-  "observability": {
-    "enabled": true
+    "DEFAULT_TEMPLATE_NAME": "Template_RPT_Sekolah_2027_Takwim_Johor_v3_Bordered.xlsx",
+    "DEFAULT_TEMPLATE_DRIVE_FILE_ID": "1x0OkbgTCdO2s1EfpkxvTFsiPqAo0fKLp"
+    }
+  }
   }
 }
