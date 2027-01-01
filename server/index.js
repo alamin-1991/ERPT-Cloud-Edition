@@ -162,6 +162,7 @@ async function removeStoredObjectReference(reference) {
 }
 
 
+
 async function getTemplateFilePath(settings = {}) {
   if (!isCloudflare) return config.templateFile;
 
@@ -233,6 +234,7 @@ async function getTemplateFilePath(settings = {}) {
 
   return cached.path;
 }
+
 
 const AUTH_COOKIE_NAME = 'erpt_session';
 const authLoginAttempts = new Map();
@@ -1191,9 +1193,22 @@ app.get('/api/plans/:id/preview-data', asyncRoute(async (req,res) => {
   const snapshot=await store.snapshot();
   const settings=snapshot.settings||{};
   const calendar=await store.getCalendar(plan.targetYear);
-  const sourceRecords=plan.sourceId ? await store.listRecords({sourceId:plan.sourceId}) : [];
+  const sourceRecords=plan.sourceId ? await store.listRecords({sourceId:plan.sourceId}) : [];  const templateReference = isCloudflare
+    ? String(
+        settings.templateDriveFileId ||
+        cloudEnv.DEFAULT_TEMPLATE_DRIVE_FILE_ID ||
+        'default-template'
+      )
+    : (() => {
+        return String(config.templateFile || 'local-template');
+      })();
+
+  const templateVersion = contentHash(
+    Buffer.from(`ERPT_TEMPLATE_V1:${templateReference}`)
+  ).slice(0, 24);
   res.json({
     ok:true,
+    templateVersion,
     plan,
     settings:{schoolName:settings.schoolName||'',schoolGroup:settings.schoolGroup||'',teacherName:settings.teacherName||'',className:settings.className||'',targetYear:settings.targetYear||plan.targetYear},
     calendar,

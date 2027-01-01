@@ -8,6 +8,85 @@ const browserPreviewCache=new Map();
 const BROWSER_PREVIEW_CACHE_LIMIT=4;
 const WORKER_TIMEOUT_MS=60_000;
 
+const TEMPLATE_DB_NAME = 'erpt-template-cache';
+const TEMPLATE_DB_VERSION = 1;
+const TEMPLATE_STORE_NAME = 'templates';
+
+function openTemplateDatabase() {
+  return new Promise((resolve, reject) => {
+    if (!globalThis.indexedDB) {
+      reject(new Error('IndexedDB tidak tersedia.'));
+      return;
+    }
+
+    const request = indexedDB.open(
+      TEMPLATE_DB_NAME,
+      TEMPLATE_DB_VERSION
+    );
+
+    request.onupgradeneeded = () => {
+      const db = request.result;
+
+      if (!db.objectStoreNames.contains(TEMPLATE_STORE_NAME)) {
+        db.createObjectStore(TEMPLATE_STORE_NAME, {
+          keyPath: 'version'
+        });
+      }
+    };
+
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+async function getStoredTemplate(version) {
+  const db = await openTemplateDatabase();
+
+  try {
+    return await new Promise((resolve, reject) => {
+      const transaction = db.transaction(
+        TEMPLATE_STORE_NAME,
+        'readonly'
+      );
+
+      const request = transaction
+        .objectStore(TEMPLATE_STORE_NAME)
+        .get(version);
+
+      request.onsuccess = () => resolve(request.result || null);
+      request.onerror = () => reject(request.error);
+    });
+  } finally {
+    db.close();
+  }
+}
+
+async function saveStoredTemplate(version, hash, buffer) {
+  const db = await openTemplateDatabase();
+
+  try {
+    await new Promise((resolve, reject) => {
+      const transaction = db.transaction(
+        TEMPLATE_STORE_NAME,
+        'readwrite'
+      );
+
+      transaction.objectStore(TEMPLATE_STORE_NAME).put({
+        version,
+        hash,
+        buffer: buffer.slice(0),
+        savedAt: Date.now()
+      });
+
+      transaction.oncomplete = resolve;
+      transaction.onerror = () => reject(transaction.error);
+      transaction.onabort = () => reject(transaction.error);
+    });
+  } finally {
+    db.close();
+  }
+}
+
 export function makeBrowserPreviewCacheKey(data,templateHash) {
   return `${String(templateHash||'')}:${JSON.stringify({
     plan:data.plan,
@@ -63,11 +142,66 @@ export function requestBrowserRPTPreview(planId) {
     const dataStartedAt=performance.now();
     const data=await api(`/plans/${encodeURIComponent(planId)}/preview-data`);
     console.info('[ERPT_PREVIEW_BROWSER] plan.data:ready',{planId,records:Number(data.plan?.records?.length||0),elapsedMs:Math.round(performance.now()-dataStartedAt)});
-    const templateStartedAt=performance.now();
-    const response=await api('/templates/active/binary');
-    const templateHash=response.headers.get('x-template-hash')||'';
-    const templateBuffer=await response.arrayBuffer();
-    console.info('[ERPT_PREVIEW_BROWSER] template.buffer:ready',{bytes:templateBuffer.byteLength,hash:templateHash.slice(0,12),elapsedMs:Math.round(performance.now()-templateStartedAt)});
+
+const templateStartedAt = performance.now();
+const templateVersion = String(data.templateVersion || '');
+let templateBuffer = null;
+let templateHash = '';
+
+if (templateVersion) {
+  try {
+    const stored = await getStoredTemplate(templateVersion);
+
+    if (stored?.buffer && stored?.hash) {
+      templateBuffer = stored.buffer.slice(0);
+      templateHash = stored.hash;
+
+      console.info('[ERPT_PREVIEW_BROWSER] template.indexedDB:hit', {
+        hash: templateHash.slice(0, 12)
+      });
+    }
+  } catch (error) {
+    console.warn(
+      '[ERPT_PREVIEW_BROWSER] template.indexedDB:read-failed',
+      error.message
+    );
+  }
+}
+
+if (!templateBuffer) {
+  const response = await api('/templates/active/binary');
+
+  if (!response.ok) {
+    throw new Error('Template sekolah gagal dimuat turun.');
+  }
+
+  templateHash = response.headers.get('x-template-hash') || '';
+  templateBuffer = await response.arrayBuffer();
+
+  if (templateVersion && templateHash) {
+    try {
+      await saveStoredTemplate(
+        templateVersion,
+        templateHash,
+        templateBuffer
+      );
+
+      console.info('[ERPT_PREVIEW_BROWSER] template.indexedDB:saved');
+    } catch (error) {
+      console.warn(
+        '[ERPT_PREVIEW_BROWSER] template.indexedDB:save-failed',
+        error.message
+      );
+    }
+  }
+}
+
+console.info('[ERPT_PREVIEW_BROWSER] template.buffer:ready', {
+  bytes: templateBuffer.byteLength,
+  hash: templateHash.slice(0, 12),
+  elapsedMs: Math.round(performance.now() - templateStartedAt)
+});
+
     const cacheKey=makeBrowserPreviewCacheKey(data,templateHash);
     const cached=getBrowserPreview(cacheKey);
     if(cached) return cached;
