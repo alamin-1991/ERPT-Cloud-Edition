@@ -258,11 +258,31 @@ function driveUpload_(payload) {
   return {fileId:file.getId(),fileName:file.getName(),mimeType:file.getMimeType(),fileUrl:file.getUrl(),folderId:folder.getId(),size:file.getSize()};
 }
 
+/** Return a Drive file only when its direct parent is a registered ERPT folder. */
+function getAuthorizedErptDriveFile_(id) {
+  const props=PropertiesService.getScriptProperties();
+  const allowedFolderIds=new Set();
+  const legacySourceFolderId=props.getProperty(RPT_BRIDGE.DRIVE_FOLDER_PROPERTY);
+  if (legacySourceFolderId) allowedFolderIds.add(String(legacySourceFolderId));
+  props.getKeys().forEach(key=>{
+    if (!key.startsWith('ERPT_DRIVE_FOLDER_')) return;
+    const folderId=props.getProperty(key);
+    if (folderId) allowedFolderIds.add(String(folderId));
+  });
+
+  const file=DriveApp.getFileById(id);
+  const parents=file.getParents();
+  while (parents.hasNext()) {
+    if (allowedFolderIds.has(String(parents.next().getId()))) return file;
+  }
+  throw new Error('Fail tidak ditemui atau bukan dalam folder ERPT yang dibenarkan.');
+}
+
 /** Return private file bytes to the authenticated Cloudflare Worker bridge only. */
 function driveGet_(payload) {
   const id=String(payload.fileId || '');
   if (!/^[A-Za-z0-9_-]{10,}$/.test(id)) throw new Error('Google Drive file ID tidak sah.');
-  const file=DriveApp.getFileById(id);
+  const file=getAuthorizedErptDriveFile_(id);
   const blob=file.getBlob();
   const bytes=blob.getBytes();
   return {fileId:id,fileName:file.getName(),mimeType:file.getMimeType(),size:file.getSize(),base64:Utilities.base64Encode(bytes)};
@@ -271,7 +291,7 @@ function driveGet_(payload) {
 function driveDelete_(payload) {
   const id=String(payload.fileId || '');
   if (!/^[A-Za-z0-9_-]{10,}$/.test(id)) throw new Error('Google Drive file ID tidak sah.');
-  const file=DriveApp.getFileById(id);
+  const file=getAuthorizedErptDriveFile_(id);
   file.setTrashed(true);
   return {deleted:true,fileId:id};
 }
